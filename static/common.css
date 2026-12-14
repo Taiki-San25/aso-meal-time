@@ -185,3 +185,10 @@ table.grid td.num,table.grid th.num{text-align:right;font-variant-numeric:tabula
   .tableWrap{overflow:visible;border:none}
   table.grid th{position:static}
 }
+
+/* 上限卓数の残り(夕食時間管理表・テーブルアサイン共通) */
+.limBadge{display:inline-block;padding:0 7px;border-radius:999px;font-size:11.5px;font-weight:700;line-height:18px;white-space:nowrap}
+.limBadge.ok{background:#e6f4ea;color:#2e7d32}
+.limBadge.few{background:#fdf0cf;color:#8a5a00}
+.limBadge.full{background:#fdecea;color:#c0392b}
+.limBadge.none{background:#eef1f5;color:#666;font-weight:400}

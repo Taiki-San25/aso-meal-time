@@ -8,7 +8,7 @@ from urllib.parse import quote
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from db import (ADMIN_ROLES, ENTRY_ROLES, MEALS, ROLES, AuthLog, ChatMessage, LayoutItem, PriceLog, Setting,
+from db import (ADMIN_ROLES, ENTRY_ROLES, MEALS, ROLES, AuthLog, ChatMessage, LayoutItem, PriceLog, Setting, SlotLimit,
                 TableAssignment, UnitPrice, ChatRead, Reservation, ReservationHistory, SessionLocal, TimeSlot,
                 User, init_db, now_jst)
 from security import hash_password, verify_password
@@ -979,6 +979,60 @@ def slot_minutes(t: str | None) -> int | None:
     return int(h) * 60 + int(m)
 
 
+def slot_usage(db: Session, meal: str, d: date) -> dict:
+    """その日の時間帯ごとの上限卓数と使用卓数。
+    使用卓数はその時間帯に入る予約の合計で、アサイン済みは実際の卓数、未アサインは1組1卓と数える(時間未定は含めない)"""
+    limits = dict(db.execute(select(SlotLimit.time_slot, SlotLimit.max_tables)
+                             .where(SlotLimit.meal == meal, SlotLimit.date == d)).all())
+    # 削除済みのテーブルへの過去のアサインは数えない
+    tables = (select(TableAssignment.reservation_id, func.count().label("n"))
+              .join(LayoutItem, LayoutItem.id == TableAssignment.table_id)
+              .where(LayoutItem.deleted_at.is_(None))
+              .group_by(TableAssignment.reservation_id).subquery())
+    used: dict[str, int] = {}
+    for slot, n in db.execute(select(Reservation.time_slot, tables.c.n)
+                              .outerjoin(tables, tables.c.reservation_id == Reservation.id)
+                              .where(Reservation.meal == meal, Reservation.date == d,
+                                     Reservation.deleted_at.is_(None), Reservation.time_slot.is_not(None))):
+        used[slot] = used.get(slot, 0) + (n or 1)
+    return {"limits": limits, "used": used}
+
+
+@app.get("/api/{meal}/slot-limits")
+def get_slot_limits(meal: str, d: date, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    return slot_usage(db, check_meal(meal), d)
+
+
+class SlotLimitsIn(BaseModel):
+    """変更する時間帯だけを送る。None = 上限なしに戻す"""
+    date: date
+    limits: dict[str, Annotated[int, Field(ge=0, le=999)] | None]
+
+    @field_validator("limits")
+    @classmethod
+    def valid(cls, v):
+        for s in v:
+            if not TIME_RE.match(s):
+                raise ValueError(f"時刻は HH:MM 形式で入力してください: {s}")
+        return v
+
+
+@app.put("/api/{meal}/slot-limits")
+def put_slot_limits(meal: str, body: SlotLimitsIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    check_meal(meal)
+    for slot, n in body.limits.items():
+        row = db.get(SlotLimit, (meal, body.date, slot))
+        if n is None:
+            if row:
+                db.delete(row)
+        elif row:
+            row.max_tables, row.updated_at, row.updated_by = n, now_jst(), user.id
+        else:
+            db.add(SlotLimit(meal=meal, date=body.date, time_slot=slot, max_tables=n, updated_by=user.id))
+    db.commit()
+    return slot_usage(db, meal, body.date)
+
+
 @app.get("/api/{meal}/assign")
 def assign_state(meal: str, d: date, _: User = Depends(current_user), db: Session = Depends(get_db)):
     """その日のアサインの状態: 予約(削除済みを除く)・アサイン・滞在時間"""
@@ -993,6 +1047,7 @@ def assign_state(meal: str, d: date, _: User = Depends(current_user), db: Sessio
         "date": d.isoformat(), "stay_minutes": stay_minutes(db, meal), "slots": slot_labels(db, meal),
         "reservations": [to_dict(r, names, tables.get(r.id)) for r in rows],
         "assignments": [{"reservation_id": a.reservation_id, "table_id": a.table_id} for a in assigns],
+        **slot_usage(db, meal, d),
     }
 
 

@@ -113,6 +113,17 @@ class TableAssignment(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
 
+class SlotLimit(Base):
+    """時間帯ごとの上限卓数(その日限り。行が無い日・時間帯は上限なし)"""
+    __tablename__ = "slot_limits"
+    meal: Mapped[str] = mapped_column(String(16), primary_key=True)
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    time_slot: Mapped[str] = mapped_column(String(16), primary_key=True)  # "18:00"
+    max_tables: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now_jst)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
 class Setting(Base):
     """店舗の設定値(キーと値)"""
     __tablename__ = "settings"

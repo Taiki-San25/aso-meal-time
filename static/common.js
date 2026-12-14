@@ -73,7 +73,17 @@ window.AMT = (function () {
     return wrap;
   }
 
-  return { esc, api, toast, modal, isModalOpen: () => !!document.querySelector('.modalWrap') };
+  // 上限卓数の表示(夕食時間管理表・テーブルアサイン共通)。limit が未設定なら上限なし
+  const limitText = (limit, used) => limit == null ? `${used}卓使用` : `${used}／上限${limit}卓`;
+  function limitBadge(limit, used) {
+    if (limit == null) return '<span class="limBadge none">上限なし</span>';
+    const left = limit - used;
+    if (left < 0) return `<span class="limBadge full">${-left}卓超過</span>`;
+    if (left === 0) return '<span class="limBadge full">満卓</span>';
+    return `<span class="limBadge ${left <= 3 ? 'few' : 'ok'}">あと${left}卓</span>`;
+  }
+
+  return { esc, api, toast, modal, limitText, limitBadge, isModalOpen: () => !!document.querySelector('.modalWrap') };
 })();
 
 /* common.js — 上部バー・サイドバーを生成し、body直下の要素を #mainContent に移す */

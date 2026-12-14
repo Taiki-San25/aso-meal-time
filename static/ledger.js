@@ -2,7 +2,7 @@
 (function () {
   const root = document.getElementById('ledger');
   const MEAL = root.dataset.meal;
-  const { esc, api, toast, modal } = AMT;
+  const { esc, api, toast, modal, limitText, limitBadge } = AMT;
   const REFRESH_MS = 30000;
   const UNSET = '';  // 時間未定
   const ENTRY_ROLES = ['restaurant', 'developer'];  // 入場済を操作できるロール(サーバー側と同じ)
@@ -54,6 +54,7 @@
     date: /^\d{4}-\d{2}-\d{2}$/.test(params.get('d') || '') ? params.get('d') : fmtDate(new Date()),
     slots: [],
     rows: [],
+    usage: { limits: {}, used: {} },  // 夕食: 時間帯ごとの上限卓数(その日限り)と使用卓数
     q: '',
     sort: { key: 'time', dir: 1 },  // dir: 1=昇順 -1=降順
     showDeleted: false,
@@ -98,9 +99,13 @@
   let loadSeq = 0;
   async function loadRows() {
     const seq = ++loadSeq;
-    const rows = await api(`/api/${MEAL}/reservations?d=${state.date}${state.showDeleted ? '&include_deleted=true' : ''}`);
+    const [rows, usage] = await Promise.all([
+      api(`/api/${MEAL}/reservations?d=${state.date}${state.showDeleted ? '&include_deleted=true' : ''}`),
+      MEAL === 'dinner' ? api(`/api/${MEAL}/slot-limits?d=${state.date}`) : state.usage,
+    ]);
     if (seq !== loadSeq) return;
     state.rows = rows;
+    state.usage = usage;
     render();
   }
 
@@ -198,14 +203,18 @@
     active().forEach(r => { add(r.time_slot || UNSET, r); add('*', r); });
     const keys = [...new Set([...state.slots, ...Object.keys(agg).filter(k => k !== '*' && k !== UNSET)])].sort();
     if (agg[UNSET]) keys.push(UNSET);
-    const card = (label, a, cls = '') => {
+    const card = (label, a, cls = '', extra = '') => {
       a = a || { n: 0, adults: 0, children: 0, infants: 0 };
       const t = a.adults + a.children + a.infants;
       return `<div class="sumCard ${cls}${a.n ? '' : ' zero'}">
         <div class="sumLabel">${esc(label)}</div>
         <div class="sumMain"><b>${t}</b>名 <span>${a.n}組</span></div>
-        <div class="sumSub">大${a.adults} 子${a.children} 幼${a.infants}</div></div>`;
+        <div class="sumSub">大${a.adults} 子${a.children} 幼${a.infants}</div>${extra}</div>`;
     };
+    // 夕食の各時間帯: 上限卓数と、あと何卓案内できるか(設定はテーブルアサインのページ)
+    const { limits, used } = state.usage;
+    const limitRow = k => MEAL === 'dinner' && k
+      ? `<div class="sumLimit"><span>${limitText(limits[k], used[k] || 0)}</span>${limitBadge(limits[k], used[k] || 0)}</div>` : '';
     // 内訳(大人CP等)の1日合計。削除済みは含めない
     // ホバー(フォーカス・タップ)で時間帯別の内訳を吹き出し表示。0 の時間帯は省く
     const counts = COUNT_FIELDS.map((c, i) => {
@@ -218,7 +227,7 @@
       return `<div class="cntItem${n ? '' : ' zero'}" tabindex="0" aria-label="${c.full} ${n}名">${countIcon(c, false)}<span class="cntLbl">${c.short}</span><b>${n}</b>${tip}</div>`;
     }).join('');
     $('ldSummary').innerHTML =
-      keys.map(k => card(k || '未定', agg[k], k ? '' : 'unset')).join('') + card('合計', agg['*'], 'total') +
+      keys.map(k => card(k || '未定', agg[k], k ? '' : 'unset', limitRow(k))).join('') + card('合計', agg['*'], 'total') +
       `<div class="sumCard cntCard"><div class="sumLabel">内訳(1日合計)</div><div class="cntItems">${counts}</div></div>`;
   }
 
@@ -498,6 +507,7 @@
       const updated = await api(`/api/${MEAL}/reservations/${id}/time`, { method: 'PATCH', body: { time_slot: e.target.value || null } });
       state.rows = state.rows.map(r => r.id === id ? updated : r);
       toast(`${updated.room} を ${updated.time_slot || '未定'} に変更しました`);
+      loadRows().catch(() => {});  // 使用卓数・残り卓数を取り直す
     } catch (err) { /* toast 済み */ }
     render();
   });

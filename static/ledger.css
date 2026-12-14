@@ -40,7 +40,10 @@ body.dayFuture{background:rgba(227,238,250,.5)}
 .sumCard .sumMain b{font-size:20px;font-variant-numeric:tabular-nums}
 .sumCard .sumMain span{color:#777;font-size:12px;margin-left:4px}
 .sumCard .sumSub{font-size:11px;color:#888}
+.sumCard .sumLimit{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;margin-top:4px;font-size:11.5px;color:#555}
 .sumCard.zero{opacity:.55}
+.sumCard.zero:has(.sumLimit){opacity:1}
+.sumCard.zero:has(.sumLimit) > :not(.sumLimit){opacity:.55}
 .sumCard.unset{border-color:#f0c36d;background:#fff9ec}
 .sumCard.total{border-color:#b8d4ef;background:var(--accent-bg)}
 .sumCard.total .sumLabel{color:var(--accent)}
@@ -157,6 +160,7 @@ body.dayFuture{background:rgba(227,238,250,.5)}
   .printTitle{display:block;font-size:16px;margin:0 0 8px}
   .printOnly{display:inline;font-weight:700}
   .ledgerTable .slotSel{display:none}
+  .limBadge{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .cntIcon{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .entChk{border:none;padding:0;background:none}
   .entChk input{display:none}

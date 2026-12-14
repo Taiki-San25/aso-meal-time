@@ -2,7 +2,7 @@
 (function () {
   const root = document.getElementById('tableAssign');
   const MEAL = root.dataset.meal;
-  const { esc, api, toast } = AMT;
+  const { esc, api, toast, modal, limitText, limitBadge } = AMT;
   const pad = n => String(n).padStart(2, '0');
   const fmtDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const addDays = (s, n) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return fmtDate(d); };
@@ -15,6 +15,7 @@
     date: /^\d{4}-\d{2}-\d{2}$/.test(params.get('d') || '') ? params.get('d') : fmtDate(new Date()),
     slot: params.get('t') || null,
     layout: { width: 3000, height: 2000, items: [] }, res: [], assigns: [], slots: [], stay: 120,
+    limits: {}, used: {},  // 時間帯 → 上限卓数(この日だけ・無ければ上限なし) / 使用卓数
     sel: null,   // 選択中の予約ID
     q: '', zoom: 0.6,
   };
@@ -26,6 +27,7 @@
       <span class="dow" id="taDow"></span>
       <button class="iconBtn" data-act="next" aria-label="翌日"><i class="ti ti-chevron-right"></i></button>
       <button class="btn" data-act="today">今日</button>
+      <button class="btn" data-act="limits"><i class="ti ti-adjustments"></i>上限卓数</button>
       <div class="barRight">
         <span class="muted" style="font-size:12px" id="taStay"></span>
         <span class="zoomBox"><button class="iconBtn" data-zoom="-1" aria-label="縮小"><i class="ti ti-zoom-out"></i></button><span id="taZoom"></span><button class="iconBtn" data-zoom="1" aria-label="拡大"><i class="ti ti-zoom-in"></i></button></span>
@@ -61,6 +63,8 @@
     state.assigns = a.assignments;
     state.slots = a.slots;
     state.stay = a.stay_minutes;
+    state.limits = a.limits;
+    state.used = a.used;
     // 時間帯: 予約にあって枠設定に無い時刻も出す
     const times = [...new Set([...state.slots, ...state.res.map(r => r.time_slot).filter(Boolean)])].sort();
     state.times = times;
@@ -105,12 +109,14 @@
     renderSlots(); renderList(); renderFloor();
   }
 
+  const usedOf = t => state.used[t] || 0;
   function renderSlots() {
     const unset = state.res.filter(r => !r.time_slot).length;
     $('taSlots').innerHTML = (state.times || []).map(t => {
       const rs = state.res.filter(r => r.time_slot === t), todo = rs.filter(r => !tablesOf(r.id).length).length;
-      return `<button class="slotTab${t === state.slot ? ' on' : ''}" data-slot="${t}">${t}
-        <span class="cnt${todo ? ' todo' : ''}" title="${todo ? `未アサイン${todo}組` : 'すべてアサイン済み'}">${todo ? `残${todo}` : rs.length ? '✓' : '0'}</span></button>`;
+      return `<button class="slotTab${t === state.slot ? ' on' : ''}" data-slot="${t}">
+        <span class="stRow">${t}<span class="cnt${todo ? ' todo' : ''}" title="${todo ? `未アサイン${todo}組` : 'すべてアサイン済み'}">${todo ? `未アサイン${todo}` : rs.length ? '✓' : '0'}</span></span>
+        <span class="stRow stLim">${limitText(state.limits[t], usedOf(t))}${limitBadge(state.limits[t], usedOf(t))}</span></button>`;
     }).join('') + (unset ? `<span class="muted" style="font-size:12px;align-self:center">時間未定 ${unset}組(時間を決めるとアサインできます)</span>` : '');
   }
 
@@ -122,7 +128,7 @@
     const todo = rs.filter(r => !tablesOf(r.id).length), done = rs.filter(r => tablesOf(r.id).length);
     const all = state.res.filter(r => r.time_slot === state.slot);
     const freeCount = state.layout.items.filter(i => i.kind === 'table' && tableState(i.id).kind === 'free').length;
-    $('taSum').innerHTML = `${state.slot || '-'}　${all.length}組・${all.reduce((a, r) => a + pax(r), 0)}名　未アサイン <b style="color:#c0392b">${all.filter(r => !tablesOf(r.id).length).length}</b>組　空き ${freeCount}卓`;
+    $('taSum').innerHTML = `${state.slot || '-'}　${all.length}組・${all.reduce((a, r) => a + pax(r), 0)}名　未アサイン <b style="color:#c0392b">${all.filter(r => !tablesOf(r.id).length).length}</b>組　空き ${freeCount}卓${state.slot ? `<br>${limitText(state.limits[state.slot], usedOf(state.slot))} ${limitBadge(state.limits[state.slot], usedOf(state.slot))}` : ''}`;
     const card = r => {
       const ts = tablesOf(r.id), seats = seatsOf(r.id), short = ts.length && seats < pax(r);
       return `<div class="resCard${r.id === state.sel ? ' sel' : ''}${ts.length ? ' done' : ''}" draggable="true" data-rid="${r.id}">
@@ -189,6 +195,7 @@
     const short = seatsOf(rid) < pax(r);
     toast(`${r.room} ${r.guest_name} 様を ${t.name} にアサインしました${short ? `(席不足 ${pax(r)}名/${seatsOf(rid)}席)` : ''}`, short);
     render();
+    load().catch(() => {});  // 使用卓数・残り卓数を取り直す
   }
   async function unassign(rid, tid) {
     const updated = await api(`/api/${MEAL}/reservations/${rid}/tables/${tid}`, { method: 'DELETE' }).catch(() => null);
@@ -197,6 +204,41 @@
     Object.assign(resById(rid), { tables: updated.tables });
     toast(`${(tableById(tid) || {}).name} のアサインを解除しました`);
     render();
+    load().catch(() => {});
+  }
+
+  // ---------- 上限卓数(表示中の日だけの設定) ----------
+  function openLimits() {
+    const { date, times, limits } = state;
+    if (!times?.length) return toast('時間帯がありません。店舗マスタで時間枠を設定してください', true);
+    const dw = WEEK[new Date(date + 'T00:00:00').getDay()];
+    const m = modal({
+      title: `上限卓数の設定 ${date.replace(/-/g, '/')}(${dw})`,
+      body: `<form class="form" novalidate>
+        <p class="muted" style="margin:0;font-size:12px">この日だけの設定です。翌日以降には引き継がれません。空欄は上限なしです。</p>
+        <div class="limRows">${times.map(t => `<label class="limRow"><b>${t}</b><span class="muted">現在 ${usedOf(t)}卓使用</span>
+          <input type="number" min="0" max="999" step="1" inputmode="numeric" data-lim="${t}" value="${limits[t] ?? ''}" placeholder="上限なし" aria-label="${t}の上限卓数">
+          <span class="limOut">${limitBadge(limits[t], usedOf(t))}</span></label>`).join('')}</div>
+      </form>`,
+      buttons: [{ label: 'キャンセル' }, {
+        label: '保存する', primary: true, onClick: async () => {
+          const inputs = [...m.querySelectorAll('[data-lim]')];
+          const bad = inputs.find(i => !i.validity.valid);
+          if (bad) { toast('上限卓数は0〜999の整数で入力してください', true); bad.focus(); return false; }
+          // 変えた時間帯だけ送る(他の端末が同時に変えた時間帯を上書きしない)
+          const changed = Object.fromEntries(inputs.map(i => [i.dataset.lim, valueOf(i)]).filter(([t, v]) => v !== (limits[t] ?? null)));
+          if (!Object.keys(changed).length) return;
+          await api(`/api/${MEAL}/slot-limits`, { method: 'PUT', body: { date, limits: changed } });
+          toast('上限卓数を保存しました');
+          load().catch(() => {});
+        }
+      }]
+    });
+    const valueOf = i => i.value === '' ? null : +i.value;
+    m.addEventListener('input', e => {
+      const i = e.target.closest('[data-lim]');
+      if (i && i.validity.valid) i.closest('.limRow').querySelector('.limOut').innerHTML = limitBadge(valueOf(i), usedOf(i.dataset.lim));
+    });
   }
 
   // ---------- 操作 ----------
@@ -228,6 +270,7 @@
     if (act === 'prev') { state.date = addDays(state.date, -1); state.sel = null; load().catch(() => {}); }
     else if (act === 'next') { state.date = addDays(state.date, 1); state.sel = null; load().catch(() => {}); }
     else if (act === 'today') { state.date = fmtDate(new Date()); state.sel = null; load().catch(() => {}); }
+    else if (act === 'limits') openLimits();
     const zoom = e.target.closest('[data-zoom]')?.dataset.zoom;
     if (zoom) { state.zoom = Math.max(0.3, Math.min(1.5, Math.round((state.zoom + (+zoom) * 0.1) * 10) / 10)); render(); }
     const slot = e.target.closest('[data-slot]')?.dataset.slot;
@@ -282,7 +325,7 @@
     assign(dragRid, +el.dataset.tid);
   });
 
-  // 他の端末の変更を反映(30秒ごと、ドラッグ中・小窓表示中は止める)
-  setInterval(() => { if (!document.hidden && !dragRid && !pop) load().catch(() => {}); }, 30000);
+  // 他の端末の変更を反映(30秒ごと、ドラッグ中・小窓・設定画面の表示中は止める)
+  setInterval(() => { if (!document.hidden && !dragRid && !pop && !AMT.isModalOpen()) load().catch(() => {}); }, 30000);
   load().catch(() => {});
 })();
