@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
@@ -22,7 +22,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from db import (ADMIN_ROLES, ENTRY_ROLES, MEALS, ROLES, AuthLog, ChatMessage, LayoutItem, PriceLog, Setting, SlotLimit,
                 TableAssignment, UnitPrice, ChatRead, Reservation, ReservationHistory, SessionLocal, TimeSlot,
                 User, init_db, now_jst)
-from security import hash_password, verify_password
+from security import DUMMY_HASH, client_ip, hash_password, is_smartphone, verify_password
 
 BASE = Path(__file__).parent
 IS_PROD = bool(os.environ.get("DATABASE_URL"))
@@ -75,7 +75,8 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="阿蘇 喫食時間管理表", lifespan=lifespan)
+# API の仕様書ページ(/docs など)は外部から構成を調べる手がかりになるので公開しない
+app = FastAPI(title="阿蘇 喫食時間管理表", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.environ.get("SESSION_SECRET") or secrets.token_hex(32),
@@ -113,6 +114,84 @@ async def api_etag(request: Request, call_next):
     new.headers["ETag"] = etag
     new.headers["Cache-Control"] = "private, no-cache"  # ブラウザは毎回確認し、未変更なら手元の結果を使う
     return new
+
+
+# ---------- 不正アクセス対策 ----------
+LOCK_WINDOW = timedelta(minutes=15)
+USER_MAX_FAILS = 5   # 同じログインIDで15分間に5回失敗したら、そのIDを最後の失敗から15分ロック
+IP_MAX_FAILS = 20    # 同じ接続元から15分間に20回失敗したら、その接続元を15分ロック
+SECURITY_ACTIONS = ("login_failed", "login_locked", "mobile_blocked", "origin_blocked")
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
+       "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com; "
+       "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+       "frame-ancestors 'none'")
+MOBILE_MESSAGE = "スマートフォンからはご利用いただけません。パソコンまたはタブレットからログインしてください"
+MOBILE_PAGE = f"""<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>ご利用いただけません｜喫食時間管理表</title>
+<style>body{{font-family:system-ui,sans-serif;background:#f4f6f8;margin:0;min-height:100vh;display:flex;align-items:center;
+justify-content:center;padding:16px;box-sizing:border-box;color:#263238}}div{{background:#fff;border:1px solid #dde3ea;
+border-radius:12px;padding:28px 22px;max-width:340px;text-align:center;line-height:1.7}}h1{{font-size:17px;margin:0 0 8px}}
+p{{font-size:14px;margin:0;color:#555}}</style></head><body><div><h1>スマートフォンからはご利用いただけません</h1>
+<p>喫食時間管理表は、パソコンまたはタブレットからご利用ください。</p></div></body></html>"""
+
+
+def request_ip(request: Request) -> str:
+    return client_ip(request.headers, request.client.host if request.client else None)
+
+
+def security_log(request: Request, action: str, username: str = "", user_id: int | None = None) -> None:
+    """不正アクセスの疑いを記録する。同じ接続元から大量に来た場合は記録を間引き、DBを埋められないようにする"""
+    ip = request_ip(request)
+    with SessionLocal() as s:
+        if action != "login_failed" and s.scalar(select(func.count()).select_from(AuthLog).where(
+                AuthLog.ip == ip, AuthLog.action == action, AuthLog.at >= now_jst() - timedelta(minutes=10))) >= 30:
+            return
+        s.add(AuthLog(user_id=user_id, username=username[:64], action=action, ip=ip,
+                      user_agent=request.headers.get("user-agent", "")[:255]))
+        s.commit()
+
+
+def login_locked(db: Session, username: str, ip: str) -> bool:
+    since = now_jst() - LOCK_WINDOW
+    fails = select(func.count()).select_from(AuthLog).where(AuthLog.action == "login_failed", AuthLog.at >= since)
+    return (db.scalar(fails.where(func.lower(AuthLog.username) == username.lower()[:64])) >= USER_MAX_FAILS
+            or (bool(ip) and db.scalar(fails.where(AuthLog.ip == ip)) >= IP_MAX_FAILS))
+
+
+def same_origin(request: Request) -> bool:
+    """データを変える要求が、このサイトの画面から送られたか(他のサイトに仕込まれた送信を断る)"""
+    src = request.headers.get("origin") or request.headers.get("referer")
+    if not src or src == "null":
+        return src is None  # ブラウザ以外(ヘッダーなし)は通す。"null" は不審な送信元なので断る
+    netloc = src.split("://", 1)[-1].split("/", 1)[0]
+    hosts = {request.headers.get("host", ""), request.headers.get("x-forwarded-host", "").split(",")[0].strip()}
+    return netloc in hosts - {""}
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    """スマートフォンからの利用と、他のサイトからの送信を断り、全応答に防御用のヘッダーを付ける"""
+    path = request.url.path
+    if path != "/healthz" and not path.startswith("/static/") and is_smartphone(request.headers.get("user-agent")):
+        if path == "/api/login" and request.method == "POST":
+            security_log(request, "mobile_blocked")
+        response = (JSONResponse({"detail": MOBILE_MESSAGE}, 403) if path.startswith("/api/")
+                    else HTMLResponse(MOBILE_PAGE, 403))
+    elif request.method in UNSAFE_METHODS and not same_origin(request):
+        security_log(request, "origin_blocked")
+        response = JSONResponse({"detail": "不正な送信元からの操作は受け付けられません"}, 403)
+    else:
+        response = await call_next(request)
+    h = response.headers
+    h.setdefault("Content-Security-Policy", CSP)
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "same-origin")
+    h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+    if IS_PROD or ON_RENDER:
+        h.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return response
 
 
 # 応答を gzip 圧縮して送る(JSON・JS・CSS・HTML)
@@ -155,12 +234,19 @@ class LoginIn(BaseModel):
 @app.post("/api/login")
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     username = body.username.strip()
+    ip, ua = request_ip(request), request.headers.get("user-agent", "")[:255]
     user = db.scalar(select(User).where(User.username == username))
-    if not user or not user.active or not verify_password(body.password, user.password_hash):
-        db.add(AuthLog(user_id=user.id if user else None, username=username[:64], action="login_failed"))
+    if login_locked(db, username, ip):
+        # ロック中は正しいパスワードでも通さない(ロック中かどうかで ID の有無が分からないよう、ID が無くても同じ扱い)
+        db.add(AuthLog(user_id=user.id if user else None, username=username[:64], action="login_locked", ip=ip, user_agent=ua))
+        db.commit()
+        raise HTTPException(429, "ログインに続けて失敗したため、しばらくログインできません。15分ほど待ってからやり直してください")
+    ok = verify_password(body.password, user.password_hash if user else DUMMY_HASH)
+    if not user or not user.active or not ok:
+        db.add(AuthLog(user_id=user.id if user else None, username=username[:64], action="login_failed", ip=ip, user_agent=ua))
         db.commit()
         raise HTTPException(401, "IDまたはパスワードが違います")
-    db.add(AuthLog(user_id=user.id, username=user.username, action="login"))
+    db.add(AuthLog(user_id=user.id, username=user.username, action="login", ip=ip, user_agent=ua))
     db.commit()
     request.session.clear()
     request.session["uid"] = user.id
@@ -171,7 +257,8 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 def logout(request: Request, db: Session = Depends(get_db)):
     user = session_user(request, db)
     if user:
-        db.add(AuthLog(user_id=user.id, username=user.username, action="logout"))
+        db.add(AuthLog(user_id=user.id, username=user.username, action="logout", ip=request_ip(request),
+                       user_agent=request.headers.get("user-agent", "")[:255]))
         db.commit()
     request.session.clear()
     return RedirectResponse("/login", 303)
@@ -189,11 +276,13 @@ class PasswordIn(BaseModel):
 
 
 @app.post("/api/me/password")
-def change_my_password(body: PasswordIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def change_my_password(body: PasswordIn, request: Request, user: User = Depends(current_user),
+                       db: Session = Depends(get_db)):
     if not verify_password(body.current, user.password_hash):
         raise HTTPException(400, "現在のパスワードが違います")
     user.password_hash = hash_password(body.new)
-    db.add(AuthLog(user_id=user.id, username=user.username, action="password_change"))
+    db.add(AuthLog(user_id=user.id, username=user.username, action="password_change", ip=request_ip(request),
+                   user_agent=request.headers.get("user-agent", "")[:255]))
     db.commit()
     return {"ok": True}
 
@@ -1319,7 +1408,10 @@ FIELD_LABELS = {
 }
 RES_ACTIONS = {"create": "登録", "update": "変更", "delete": "削除", "restore": "復元"}
 AUTH_ACTIONS = {"login": "ログイン", "login_failed": "ログイン失敗", "logout": "ログアウト",
-                "password_change": "パスワード変更"}
+                "password_change": "パスワード変更", "login_locked": "ロック中のログイン",
+                "mobile_blocked": "スマホからのログイン", "origin_blocked": "他サイトからの送信"}
+SECURITY_DETAIL = {"login_locked": "続けて失敗したため拒否", "mobile_blocked": "スマートフォンのため拒否",
+                   "origin_blocked": "他のサイトから送られた操作のため拒否"}
 LOG_MAX_DAYS = 93
 
 
@@ -1343,7 +1435,7 @@ def change_detail(action: str, changes: dict) -> str:
 
 
 @app.get("/api/logs")
-def operation_logs(start: date, end: date, _: User = Depends(current_user), db: Session = Depends(get_db)):
+def operation_logs(start: date, end: date, me_: User = Depends(current_user), db: Session = Depends(get_db)):
     """予約・チャット・ログインの操作を新しい順にまとめて返す"""
     if end < start:
         raise HTTPException(400, "終了日は開始日以降にしてください")
@@ -1380,12 +1472,20 @@ def operation_logs(start: date, end: date, _: User = Depends(current_user), db: 
             logs.append({**base, "at": iso(m.created_at), "action": "投稿", "detail": body})
         if m.retracted_at and t0 <= m.retracted_at < t1:
             logs.append({**base, "_id": m.id + 0.5, "at": iso(m.retracted_at), "action": "取り消し", "detail": ""})
-    # ログイン
+    # ログイン・セキュリティ(不正アクセスの疑い)。セキュリティと接続元IPは管理者だけに見せる
+    is_admin = me_.role in ADMIN_ROLES
     for a in db.scalars(select(AuthLog).where(AuthLog.at >= t0, AuthLog.at < t1)):
-        logs.append({"_id": a.id, "at": iso(a.at), "kind": "auth", "kind_label": "ログイン",
+        sec = a.action in SECURITY_ACTIONS
+        if sec and not is_admin:
+            continue
+        detail = "、".join(filter(None, [
+            f"ログインID: {a.username}" if sec and a.username else "", SECURITY_DETAIL.get(a.action, ""),
+            f"接続元: {a.ip}" if is_admin and a.ip else "",
+            f"端末: {a.user_agent}" if is_admin and sec and a.user_agent else ""]))
+        logs.append({"_id": a.id, "at": iso(a.at), "kind": "security" if sec else "auth",
+                     "kind_label": "セキュリティ" if sec else "ログイン",
                      "action": AUTH_ACTIONS.get(a.action, a.action), "target": "", "link": "",
-                     "detail": f"ログインID: {a.username}" if a.action == "login_failed" else "",
-                     "failed": a.action == "login_failed", **who(a.user_id, a.username)})
+                     "detail": detail, "failed": sec, **who(a.user_id, a.username if a.action in ("login_failed", "login_locked") else "")})
     # 店舗マスタ(単価変更)
     price_labels = dict(PRICE_ITEMS)
     yen = lambda n: "―" if n is None else f"{n:,}円"
@@ -1402,6 +1502,19 @@ def operation_logs(start: date, end: date, _: User = Depends(current_user), db: 
     # 同じ秒の操作は記録順(各テーブルのID順)で並べる
     logs.sort(key=lambda x: (x["at"], x.pop("_id")), reverse=True)
     return logs
+
+
+@app.get("/api/security/alerts")
+def security_alerts(_: User = Depends(admin_user), db: Session = Depends(get_db)):
+    """管理者向けの警告: 過去24時間の不正アクセスの疑い。ロック・他サイトからの送信があるか、失敗が多いときに警告する"""
+    since = now_jst() - timedelta(hours=24)
+    counts = dict(db.execute(select(AuthLog.action, func.count()).where(
+        AuthLog.at >= since, AuthLog.action.in_(SECURITY_ACTIONS)).group_by(AuthLog.action)).all())
+    latest = db.scalar(select(func.max(AuthLog.id)).where(AuthLog.at >= since, AuthLog.action.in_(SECURITY_ACTIONS)))
+    alert = bool(counts.get("login_locked") or counts.get("origin_blocked") or counts.get("login_failed", 0) >= USER_MAX_FAILS)
+    return {"alert": alert, "latest_id": latest or 0, "failed": counts.get("login_failed", 0),
+            "locked": counts.get("login_locked", 0), "origin": counts.get("origin_blocked", 0),
+            "mobile": counts.get("mobile_blocked", 0)}
 
 
 # ---------- ページ ----------

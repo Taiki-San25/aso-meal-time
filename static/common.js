@@ -216,7 +216,36 @@ window.AMT = (function () {
     setUser(d.name);
     vis.admin = !!d.is_admin;
     drawNav();
+    if (vis.admin) { pollAlert(); setInterval(pollAlert, 60000); }
     return d;
+  });
+
+  // 管理者向け: 過去24時間に不正アクセスの疑いがあれば上部に警告を出す(「確認済み」を押すと、次の新しい記録まで出さない)
+  const ACK_KEY = 'amtSecurityAck';
+  const alertBar = document.createElement('a');
+  alertBar.className = 'secAlert';
+  alertBar.href = '/logs?kind=security';
+  alertBar.hidden = true;
+  topbar.querySelector('.tbLeft').after(alertBar);
+  let alertId = 0;
+  function pollAlert() {
+    if (document.hidden) return;
+    AMT.api('/api/security/alerts').then(a => {
+      alertId = a.latest_id;
+      const show = a.alert && a.latest_id > +(localStorage.getItem(ACK_KEY) || 0);
+      alertBar.hidden = !show;
+      if (!show) return;
+      const parts = [a.locked && `ロック${a.locked}件`, a.failed && `ログイン失敗${a.failed}件`, a.origin && `他サイトからの送信${a.origin}件`].filter(Boolean);
+      alertBar.title = `過去24時間の不正アクセスの疑い: ${parts.join('・')}(押すと操作ログを開きます)`;
+      alertBar.innerHTML = `<i class="ti ti-alert-triangle"></i><span>不正アクセスの疑い ${a.locked + a.failed + a.origin}件</span>
+        <button type="button" class="secAck">確認済み</button>`;
+    }).catch(() => {});
+  }
+  alertBar.addEventListener('click', e => {
+    if (!e.target.closest('.secAck')) return;
+    e.preventDefault();
+    localStorage.setItem(ACK_KEY, String(alertId));
+    alertBar.hidden = true;
   });
 
   // 左のメニュー: 大分類にマウスを合わせる(押す・キーボードで選ぶ)と、横に中分類の小窓が出る。離れて0.3秒で閉じる

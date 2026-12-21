@@ -7,7 +7,7 @@
 
 .logTable td{white-space:nowrap}
 .logTable td.when{font-variant-numeric:tabular-nums;color:#555}
-.logTable td.who{display:flex;align-items:center;gap:6px}
+.logTable td.who .roleTag{margin-right:6px}
 .logTable td.act{font-weight:500}
 .logTable td.target a{color:var(--accent);text-decoration:none}
 .logTable td.target a:hover{text-decoration:underline}
@@ -25,6 +25,7 @@
 .kindTag.k-chat{color:#2e7d32;border-color:#a5d6a7;background:#f1f8f2}
 .kindTag.k-auth{color:#666;border-color:#d0d0d0;background:#f7f7f7}
 .kindTag.k-master{color:#a55a00;border-color:#f0c88f;background:#fff7ec}
+.kindTag.k-security{color:#c0392b;border-color:#f3b4ab;background:#fdf0ee}
 
 @media (max-width:640px){
   .logBar input[type=date]{flex:1;width:auto;min-width:0}

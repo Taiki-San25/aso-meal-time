@@ -77,7 +77,11 @@ class AuthLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime, default=now_jst, index=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     username: Mapped[str] = mapped_column(String(64), default="")  # 入力されたログインID(失敗時の記録用)
-    action: Mapped[str] = mapped_column(String(32))  # login / login_failed / logout / password_change
+    # login / login_failed / logout / password_change
+    # セキュリティ: login_locked(ロック中の試行) / mobile_blocked(スマホからのログイン) / origin_blocked(他サイトからの送信)
+    action: Mapped[str] = mapped_column(String(32))
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(255), default="")
 
 
 class ChatRead(Base):
@@ -226,6 +230,8 @@ ADDED_COLUMNS = [
     ("reservations", "outside", "INTEGER NOT NULL DEFAULT 0", None),
     ("reservations", "outside_child", "INTEGER NOT NULL DEFAULT 0", None),
     ("reservations", "vip", "BOOLEAN NOT NULL DEFAULT FALSE", None),
+    ("auth_logs", "ip", "VARCHAR(64) NOT NULL DEFAULT ''", None),
+    ("auth_logs", "user_agent", "VARCHAR(255) NOT NULL DEFAULT ''", None),
 ]
 
 
