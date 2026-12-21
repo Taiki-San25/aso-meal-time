@@ -89,7 +89,7 @@ window.AMT = (function () {
 /* common.js — 上部バー・サイドバーを生成し、body直下の要素を #mainContent に移す */
 (function () {
   const CONFIG = {
-    siteName: '阿蘇リゾートグランヴィリオホテル　喫食時間管理表',
+    siteName: '阿蘇リゾートグランヴィリオホテル　管理台帳',
     favicon: '/static/logo.png',  // 上部バーのロゴ(favicon.ico から余白を除いたもの)
     ticker: '',             // お知らせ(空なら非表示)
     topButtons: [
@@ -106,8 +106,6 @@ window.AMT = (function () {
       { key: 'breakfast', label: '朝食', title: '朝食', icon: 'ti-sun', items: [
         { label: '朝食時間管理表', icon: 'ti-sun', href: '/breakfast' },
         { label: '朝食集計', icon: 'ti-chart-bar', href: '/breakfast-summary' }] },
-      { key: 'chat', label: 'チャット', title: 'チャット', icon: 'ti-messages', items: [
-        { label: 'チャット', icon: 'ti-messages', href: '/chat', unread: true }] },
       { key: 'report', label: '帳票', title: '帳票', icon: 'ti-files', items: [
         { label: '夕食帳票', icon: 'ti-moon', href: '/dinner-report' },
         { label: '朝食帳票', icon: 'ti-sun', href: '/breakfast-report' }] },
@@ -126,12 +124,11 @@ window.AMT = (function () {
 
   const path = location.pathname.replace(/\/$/, '') || '/';
   // メニューに出してよいか(管理者メニューはログインした人のロールが分かるまで出さない)
-  const vis = { admin: false, unread: 0 };
+  const vis = { admin: false };
   const shown = c => !c.admin || vis.admin;
   const itemsOf = c => c.items.filter(shown);
   const navRow = (it, admin) => `<a class="navRow${admin ? ' adminPage' : ''}${path === it.href ? ' navRowActive' : ''}" href="${it.href}">
-      <i class="ti ${it.icon}"></i><span class="lbl">${esc(it.label)}</span>${it.unread && vis.unread
-        ? `<small class="navCnt" title="未読${vis.unread}件">${vis.unread > 99 ? '99+' : vis.unread}</small>` : ''}</a>`;
+      <i class="ti ${it.icon}"></i><span class="lbl">${esc(it.label)}</span></a>`;
   const curCat = CONFIG.categories.find(c => c.items.some(it => it.href === path));  // 今いるページの大分類
 
   // 上部バー
@@ -167,7 +164,7 @@ window.AMT = (function () {
   // 大分類のアイコン(パソコン)と、見出しで区切った一覧(スマートフォンの引き出し)を描く
   const drawNav = () => {
     const cats = CONFIG.categories.filter(shown);
-    const btn = c => `<button type="button" class="railCat${c === curCat ? ' cur' : ''}${c.items.some(it => it.unread) && vis.unread ? ' unread' : ''}"
+    const btn = c => `<button type="button" class="railCat${c === curCat ? ' cur' : ''}"
         data-cat="${c.key}" aria-haspopup="true" aria-expanded="false" title="${esc(c.title)}"><i class="ti ${c.icon}"></i><small>${esc(c.label)}</small></button>`;
     const upper = cats.filter(c => !c.lower), lower = cats.filter(c => c.lower);
     sidebar.querySelector('.railNav').innerHTML = upper.map(btn).join('') +
@@ -194,22 +191,6 @@ window.AMT = (function () {
     sidebar.querySelector('#accountRow').title = `${name}(押すとパスワード変更)`;
   };
   setUser('…');
-
-  // チャット未読(大分類の赤い点・ページの件数)。チャットページ自身も AMT.setUnread で更新する
-  AMT.setUnread = n => {
-    if (vis.unread === n) return;
-    vis.unread = n;
-    drawNav();
-  };
-  const pollUnread = () => {
-    if (document.hidden) return;
-    AMT.api('/api/chat/unread').then(d => AMT.setUnread(d.unread)).catch(() => {});
-  };
-  if (path !== '/chat') {
-    pollUnread();
-    setInterval(pollUnread, 30000);
-    document.addEventListener('visibilitychange', pollUnread);
-  }
 
   AMT.me = AMT.api('/api/me').then(d => {
     AMT.meInfo = d;

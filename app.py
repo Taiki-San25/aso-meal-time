@@ -19,8 +19,8 @@ from sqlalchemy.orm import Session
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from db import (ADMIN_ROLES, ENTRY_ROLES, MEALS, ROLES, AuthLog, ChatMessage, LayoutItem, PriceLog, Setting, SlotLimit,
-                TableAssignment, UnitPrice, ChatRead, Reservation, ReservationHistory, SessionLocal, TimeSlot,
+from db import (ADMIN_ROLES, ENTRY_ROLES, MEALS, ROLES, AuthLog, LayoutItem, PriceLog, Setting, SlotLimit,
+                TableAssignment, UnitPrice, Reservation, ReservationHistory, SessionLocal, TimeSlot,
                 User, init_db, now_jst)
 from security import DUMMY_HASH, client_ip, hash_password, is_smartphone, verify_password
 
@@ -76,7 +76,7 @@ async def lifespan(_app):
 
 
 # API の仕様書ページ(/docs など)は外部から構成を調べる手がかりになるので公開しない
-app = FastAPI(title="阿蘇 喫食時間管理表", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="阿蘇 管理台帳", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.environ.get("SESSION_SECRET") or secrets.token_hex(32),
@@ -128,12 +128,12 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
        "frame-ancestors 'none'")
 MOBILE_MESSAGE = "スマートフォンからはご利用いただけません。パソコンまたはタブレットからログインしてください"
 MOBILE_PAGE = f"""<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>ご利用いただけません｜喫食時間管理表</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>ご利用いただけません｜管理台帳</title>
 <style>body{{font-family:system-ui,sans-serif;background:#f4f6f8;margin:0;min-height:100vh;display:flex;align-items:center;
 justify-content:center;padding:16px;box-sizing:border-box;color:#263238}}div{{background:#fff;border:1px solid #dde3ea;
 border-radius:12px;padding:28px 22px;max-width:340px;text-align:center;line-height:1.7}}h1{{font-size:17px;margin:0 0 8px}}
 p{{font-size:14px;margin:0;color:#555}}</style></head><body><div><h1>スマートフォンからはご利用いただけません</h1>
-<p>喫食時間管理表は、パソコンまたはタブレットからご利用ください。</p></div></body></html>"""
+<p>管理台帳は、パソコンまたはタブレットからご利用ください。</p></div></body></html>"""
 
 
 def request_ip(request: Request) -> str:
@@ -669,102 +669,6 @@ def update_user(uid: int, body: UserUpdateIn, me_: User = Depends(admin_user), d
         u.active = body.active
     db.commit()
     return user_dict(u)
-
-
-# ---------- チャット ----------
-CHAT_LIMIT = 200
-
-
-class ChatIn(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
-
-    body: str = Field(default="", max_length=2000)
-    reservation_id: int | None = None
-
-
-class ReadIn(BaseModel):
-    last_id: int
-
-
-def chat_dict(m: ChatMessage, users: dict[int, User], res: dict[int, Reservation]) -> dict:
-    u = users.get(m.user_id)
-    r = res.get(m.reservation_id)
-    retracted = m.retracted_at is not None
-    return {
-        "id": m.id, "user_id": m.user_id, "name": u.display_name if u else "",
-        "role": m.role, "role_label": ROLES.get(m.role, ""),
-        "body": "" if retracted else m.body, "retracted": retracted,
-        "created_at": iso(m.created_at),
-        "reservation": None if retracted or not r else {
-            "id": r.id, "meal": r.meal, "date": r.date.isoformat(), "room": r.room,
-            "guest_name": r.guest_name, "time_slot": r.time_slot, "deleted": r.deleted_at is not None},
-    }
-
-
-def unread_count(db: Session, user: User) -> int:
-    last = db.scalar(select(ChatRead.last_read_id).where(ChatRead.user_id == user.id)) or 0
-    return db.scalar(select(func.count()).select_from(ChatMessage).where(
-        ChatMessage.id > last, ChatMessage.user_id != user.id, ChatMessage.retracted_at.is_(None))) or 0
-
-
-@app.get("/api/chat/messages")
-def chat_messages(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    msgs = list(db.scalars(select(ChatMessage).order_by(ChatMessage.id.desc()).limit(CHAT_LIMIT)))[::-1]
-    users = {u.id: u for u in db.scalars(select(User))}
-    rids = {m.reservation_id for m in msgs if m.reservation_id}
-    res = {r.id: r for r in db.scalars(select(Reservation).where(Reservation.id.in_(rids)))} if rids else {}
-    reads = [{"user_id": uid, "name": users[uid].display_name, "role_label": ROLES.get(users[uid].role, ""),
-              "last_read_id": last}
-             for uid, last in db.execute(select(ChatRead.user_id, ChatRead.last_read_id))
-             if uid in users and users[uid].active]
-    return {"me": user.id, "messages": [chat_dict(m, users, res) for m in msgs], "reads": reads}
-
-
-@app.post("/api/chat/messages")
-def post_chat(body: ChatIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    if not body.body and not body.reservation_id:
-        raise HTTPException(400, "メッセージを入力してください")
-    r = db.get(Reservation, body.reservation_id) if body.reservation_id else None
-    if body.reservation_id and not r:
-        raise HTTPException(400, "添付した予約が見つかりません")
-    m = ChatMessage(user_id=user.id, role=user.role, body=body.body, reservation_id=body.reservation_id)
-    db.add(m)
-    db.flush()
-    mark_read(db, user, m.id)
-    db.commit()
-    return {"id": m.id}
-
-
-@app.post("/api/chat/messages/{mid}/retract")
-def retract_chat(mid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    m = db.get(ChatMessage, mid)
-    if not m or m.user_id != user.id:
-        raise HTTPException(404, "取り消せるメッセージが見つかりません")
-    if m.retracted_at is None:
-        m.retracted_at = now_jst()
-        db.commit()
-    return {"ok": True}
-
-
-def mark_read(db: Session, user: User, last_id: int) -> None:
-    cr = db.get(ChatRead, user.id)
-    if not cr:
-        db.add(ChatRead(user_id=user.id, last_read_id=last_id))
-    elif last_id > cr.last_read_id:
-        cr.last_read_id = last_id
-
-
-@app.post("/api/chat/read")
-def chat_read(body: ReadIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    latest = db.scalar(select(func.max(ChatMessage.id))) or 0
-    mark_read(db, user, min(body.last_id, latest))
-    db.commit()
-    return {"unread": unread_count(db, user)}
-
-
-@app.get("/api/chat/unread")
-def chat_unread(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return {"unread": unread_count(db, user)}
 
 
 # ---------- 集計 ----------
@@ -1436,7 +1340,7 @@ def change_detail(action: str, changes: dict) -> str:
 
 @app.get("/api/logs")
 def operation_logs(start: date, end: date, me_: User = Depends(current_user), db: Session = Depends(get_db)):
-    """予約・チャット・ログインの操作を新しい順にまとめて返す"""
+    """予約・ログインの操作を新しい順にまとめて返す"""
     if end < start:
         raise HTTPException(400, "終了日は開始日以降にしてください")
     if (end - start).days >= LOG_MAX_DAYS:
@@ -1461,17 +1365,6 @@ def operation_logs(start: date, end: date, me_: User = Depends(current_user), db
             "target": f"{MEAL_LABELS.get(r.meal, '')} {r.date:%m/%d} {r.room} {r.guest_name}".strip(),
             "link": f"/{r.meal}?d={r.date.isoformat()}&hl={r.id}",
             "detail": change_detail(h.action, h.changes or {}), **who(h.changed_by)})
-    # チャット(取り消されたメッセージの本文はログにも出さない)
-    chat_q = select(ChatMessage).where(
-        ((ChatMessage.created_at >= t0) & (ChatMessage.created_at < t1)) |
-        ((ChatMessage.retracted_at >= t0) & (ChatMessage.retracted_at < t1)))
-    for m in db.scalars(chat_q):
-        base = {"_id": m.id, "kind": "chat", "kind_label": "チャット", "target": "チャット", "link": "/chat", **who(m.user_id)}
-        body = "(取り消し済み)" if m.retracted_at else m.body
-        if t0 <= m.created_at < t1:
-            logs.append({**base, "at": iso(m.created_at), "action": "投稿", "detail": body})
-        if m.retracted_at and t0 <= m.retracted_at < t1:
-            logs.append({**base, "_id": m.id + 0.5, "at": iso(m.retracted_at), "action": "取り消し", "detail": ""})
     # ログイン・セキュリティ(不正アクセスの疑い)。セキュリティと接続元IPは管理者だけに見せる
     is_admin = me_.role in ADMIN_ROLES
     for a in db.scalars(select(AuthLog).where(AuthLog.at >= t0, AuthLog.at < t1)):
@@ -1519,7 +1412,7 @@ def security_alerts(_: User = Depends(admin_user), db: Session = Depends(get_db)
 
 # ---------- ページ ----------
 PAGES = {"dinner", "breakfast", "dinner-summary", "breakfast-summary", "dinner-report", "breakfast-report",
-         "table-assign", "layout-edit", "chat", "logs", "admin", "store-master"}
+         "table-assign", "layout-edit", "logs", "admin", "store-master"}
 ADMIN_PAGES = {"admin", "store-master", "layout-edit"}  # 管理者・developer だけが開けるページ
 
 

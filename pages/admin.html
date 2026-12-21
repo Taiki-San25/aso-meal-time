@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="/static/favicon.ico">
-<title>管理者ページ｜阿蘇リゾートグランヴィリオホテル　喫食時間管理表</title>
+<title>管理者ページ｜阿蘇リゾートグランヴィリオホテル　管理台帳</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.44.0/tabler-icons.min.css">
 <link rel="stylesheet" href="/static/common.css">
 <style>
@@ -68,7 +68,7 @@
         <label>ロール<select name="role" ${self ? 'disabled' : ''}>
           ${selectableRoles().map(([k, v]) => `<option value="${k}"${(u ? u.role : 'front') === k ? ' selected' : ''}>${v}</option>`).join('')}
         </select></label>
-        <p class="muted" style="margin:-6px 0 0;font-size:12px">管理者のみ管理者ページを利用できます。フロント・レストランは管理表とチャットを利用できます。</p>
+        <p class="muted" style="margin:-6px 0 0;font-size:12px">管理者のみ管理者ページを利用できます。フロント・レストランは管理表を利用できます。</p>
         ${isNew ? '' : `<label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''} ${self ? 'disabled' : ''}>有効(外すとログインできなくなります)</label>`}
       </form>`,
       buttons: [{ label: 'キャンセル' }, {

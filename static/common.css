@@ -67,7 +67,6 @@ body{margin:0;font-family:sans-serif;color:var(--text);background:#fff}
 .railCat:focus-visible{outline:2px solid #185fa5;outline-offset:-2px}
 .railCat.cur{color:#185fa5;font-weight:600}
 .railCat.cur::before{content:"";position:absolute;left:-4px;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:#185fa5}
-.railCat.unread::after{content:"";position:absolute;top:7px;right:13px;width:8px;height:8px;border-radius:50%;background:#d93025;border:1.5px solid #f7f6f2}
 .railGap{flex:1;min-height:12px;width:40px;border-bottom:1px solid #ddd;margin-bottom:6px}
 .railPop{position:fixed;left:66px;z-index:120;min-width:200px;max-width:280px;background:#fff;border:1px solid #d9dde3;border-radius:10px;
   box-shadow:0 8px 24px rgba(0,0,0,.14);padding:6px 0}
@@ -84,7 +83,6 @@ a.navRow:not(.navRowActive):hover{box-shadow:inset 3px 0 0 0 #b5d4f4;background:
 a.navRow.navRowActive{color:#185fa5;background:#e6f1fb;font-weight:500}
 a.navRow.navRowActive.adminPage{background:#f0e6fb}
 .navHeading{font-size:11px;color:#666;padding:0 18px;margin:12px 0 4px;user-select:none;white-space:nowrap}
-.navRow .navCnt{margin-left:auto;flex:0 0 auto;font-size:11px;min-width:18px;text-align:center;background:#d93025;color:#fff;font-weight:700;border-radius:999px;padding:0 5px;font-variant-numeric:tabular-nums}
 
 /* ---------- メイン ---------- */
 #mainContent{margin-left:62px;margin-top:53px;padding:12px 32px 24px}

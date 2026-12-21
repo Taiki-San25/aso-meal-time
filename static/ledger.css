@@ -1,4 +1,4 @@
-/* ledger.css — 喫食時間管理表 */
+/* ledger.css — 管理台帳 */
 /* 表示中の日付による背景色(過去=グレー、未来=ブルー、今日=白) */
 body{transition:background-color .2s}
 body.dayPast{background:rgba(233,233,233,.5)}

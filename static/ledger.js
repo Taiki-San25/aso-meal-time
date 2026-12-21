@@ -1,4 +1,4 @@
-/* ledger.js — 喫食時間管理表(夕食・朝食共通)。#ledger[data-meal] に描画する */
+/* ledger.js — 管理台帳(夕食・朝食共通)。#ledger[data-meal] に描画する */
 (function () {
   const root = document.getElementById('ledger');
   const MEAL = root.dataset.meal;
@@ -542,7 +542,7 @@
   }, REFRESH_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !AMT.isModalOpen()) loadRows().catch(() => {}); });
 
-  // チャットの予約カードから来た場合(?hl=予約ID)は該当行を強調
+  // 操作ログから来た場合(?hl=予約ID)は該当行を強調
   async function highlight(id) {
     if (!id) return;
     let row = tbody.querySelector(`tr[data-id="${id}"]`);

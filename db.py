@@ -59,17 +59,6 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-class ChatMessage(Base):
-    __tablename__ = "chat_messages"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    role: Mapped[str] = mapped_column(String(16))  # 投稿時点の役割
-    body: Mapped[str] = mapped_column(Text, default="")
-    reservation_id: Mapped[int | None] = mapped_column(ForeignKey("reservations.id"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now_jst)
-    retracted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # 取り消し(本文はDBに残す)
-
-
 class AuthLog(Base):
     """ログイン・ログアウト・パスワード変更の記録(追記のみ)"""
     __tablename__ = "auth_logs"
@@ -82,13 +71,6 @@ class AuthLog(Base):
     action: Mapped[str] = mapped_column(String(32))
     ip: Mapped[str] = mapped_column(String(64), default="")
     user_agent: Mapped[str] = mapped_column(String(255), default="")
-
-
-class ChatRead(Base):
-    """ユーザーごとの既読位置"""
-    __tablename__ = "chat_reads"
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    last_read_id: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class LayoutItem(Base):
