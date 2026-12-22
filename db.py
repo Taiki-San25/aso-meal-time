@@ -29,6 +29,7 @@ MEALS = ("dinner", "breakfast")
 ROLES = {"developer": "developer", "admin": "管理者", "front": "フロント", "restaurant": "レストラン"}
 ADMIN_ROLES = ("developer", "admin")  # 管理者ページ・管理者APIを使えるロール
 ENTRY_ROLES = ("developer", "restaurant")  # 入場済を操作できるロール
+GOLF_EDIT_ROLES = ("developer", "admin", "front")  # 韓国ゴルフツアーを編集できるロール(レストランは閲覧のみ)
 DEFAULT_SLOTS = {
     "dinner": ["17:30", "18:00", "18:30", "19:00", "19:30", "20:00"],
     "breakfast": ["07:00", "07:30", "08:00", "08:30", "09:00"],
@@ -194,6 +195,49 @@ class ReservationHistory(Base):
     changes: Mapped[dict] = mapped_column(JSON, default=dict)  # {項目: [変更前, 変更後]}
     changed_at: Mapped[datetime] = mapped_column(DateTime, default=now_jst)
     changed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
+class GolfBooking(Base):
+    """韓国ゴルフツアーの予約。迎え=空港→ホテル、送り=ホテル→空港"""
+    __tablename__ = "golf_bookings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    check_in: Mapped[date] = mapped_column(Date, index=True)
+    nights: Mapped[int] = mapped_column(Integer)
+    check_out: Mapped[date] = mapped_column(Date, index=True)  # check_in + nights(期間の検索用)
+    pax: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(128))
+    agent: Mapped[str] = mapped_column(String(64))
+    golf_total: Mapped[int] = mapped_column(Integer)  # ゴルフ延べ人数(宿泊延べは pax × nights で計算)
+    pickup_date: Mapped[date | None] = mapped_column(Date, nullable=True)  # None = 迎えなし
+    pickup_airport: Mapped[str] = mapped_column(String(32), default="")  # 空 = 未定
+    dropoff_date: Mapped[date | None] = mapped_column(Date, nullable=True)  # None = 送りなし
+    dropoff_airport: Mapped[str] = mapped_column(String(32), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now_jst)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now_jst)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # None = 有効
+
+
+class GolfVehicle(Base):
+    """日・方向ごとに手配した送迎の車両(行があれば手配済み)"""
+    __tablename__ = "golf_vehicles"
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    direction: Mapped[str] = mapped_column(String(8), primary_key=True)  # in(迎え) / out(送り)
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)
+
+
+class GolfLog(Base):
+    """ゴルフの操作の記録(操作ログ用・追記のみ)"""
+    __tablename__ = "golf_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=now_jst, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    booking_id: Mapped[int | None] = mapped_column(ForeignKey("golf_bookings.id"), nullable=True)
+    action: Mapped[str] = mapped_column(String(16))  # create / update / delete / vehicle / import
+    date: Mapped[date | None] = mapped_column(Date, nullable=True)  # 操作ログから開く日
+    target: Mapped[str] = mapped_column(String(255), default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
 
 
 # 既存テーブルに後から追加した列: (テーブル, 列, 型とデフォルト, 追加直後に流すSQL)

@@ -106,6 +106,8 @@ window.AMT = (function () {
       { key: 'breakfast', label: '朝食', title: '朝食', icon: 'ti-sun', items: [
         { label: '朝食時間管理表', icon: 'ti-sun', href: '/breakfast' },
         { label: '朝食集計', icon: 'ti-chart-bar', href: '/breakfast-summary' }] },
+      { key: 'golf', label: 'ゴルフ', title: 'ゴルフ', icon: 'ti-golf', items: [
+        { label: '韓国ゴルフツアー', icon: 'ti-golf', href: '/golf' }] },
       { key: 'report', label: '帳票', title: '帳票', icon: 'ti-files', items: [
         { label: '夕食帳票', icon: 'ti-moon', href: '/dinner-report' },
         { label: '朝食帳票', icon: 'ti-sun', href: '/breakfast-report' }] },

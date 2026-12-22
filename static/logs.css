@@ -22,6 +22,7 @@
 .roleTag.role-developer{background:#263238;color:#fff}
 .kindTag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid}
 .kindTag.k-reservation{color:#185fa5;border-color:#b8d4ef;background:#f2f7fd}
+.kindTag.k-golf{color:#0f6e56;border-color:#a9dccb;background:#eefaf6}
 .kindTag.k-auth{color:#666;border-color:#d0d0d0;background:#f7f7f7}
 .kindTag.k-master{color:#a55a00;border-color:#f0c88f;background:#fff7ec}
 .kindTag.k-security{color:#c0392b;border-color:#f3b4ab;background:#fdf0ee}

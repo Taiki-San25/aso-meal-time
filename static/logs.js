@@ -1,4 +1,4 @@
-/* logs.js — 操作ログ(予約・ログイン)を新しい順に表示 */
+/* logs.js — 操作ログ(予約・ゴルフ・ログイン)を新しい順に表示 */
 (function () {
   const root = document.getElementById('logs');
   const { esc, api, toast } = AMT;
@@ -26,6 +26,7 @@
       <select id="lgKind" aria-label="操作の種類">
         <option value="">すべての操作</option>
         <option value="reservation">予約</option>
+        <option value="golf">ゴルフ</option>
         <option value="auth">ログイン</option>
         <option value="master">店舗マスタ</option>
         <option value="security">セキュリティ(管理者のみ)</option>

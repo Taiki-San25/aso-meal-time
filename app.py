@@ -4,6 +4,8 @@ import re
 import secrets
 import hashlib
 import uuid
+import unicodedata
+from collections import Counter
 from io import BytesIO
 from urllib.parse import quote
 from contextlib import asynccontextmanager
@@ -15,12 +17,13 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from db import (ADMIN_ROLES, ENTRY_ROLES, MEALS, ROLES, AuthLog, LayoutItem, PriceLog, Setting, SlotLimit,
+from db import (ADMIN_ROLES, ENTRY_ROLES, GOLF_EDIT_ROLES, MEALS, ROLES, AuthLog, GolfBooking, GolfLog, GolfVehicle, LayoutItem, PriceLog, Setting, SlotLimit,
                 TableAssignment, UnitPrice, Reservation, ReservationHistory, SessionLocal, TimeSlot,
                 User, init_db, now_jst)
 from security import DUMMY_HASH, client_ip, hash_password, is_smartphone, verify_password
@@ -1323,6 +1326,7 @@ FIELD_LABELS = {
     "allergy": "アレルギー", "note": "備考", "group_id": "グループ", "entered_at": "ステータス",
     "tables": "テーブル",
 }
+GOLF_ACTIONS = {"create": "登録", "update": "変更", "delete": "削除", "vehicle": "車両", "import": "取り込み"}
 RES_ACTIONS = {"create": "登録", "update": "変更", "delete": "削除", "restore": "復元"}
 AUTH_ACTIONS = {"login": "ログイン", "login_failed": "ログイン失敗", "logout": "ログアウト",
                 "password_change": "パスワード変更", "login_locked": "ロック中のログイン",
@@ -1405,6 +1409,11 @@ def operation_logs(start: date, end: date, me_: User = Depends(current_user), db
                      "target": f"{MEAL_LABELS.get(p.meal, '')} {price_labels.get(p.item, p.item)}", "link": "/store-master",
                      "detail": f"{yen(p.old_price)} → {yen(p.new_price)}({p.effective_from:%Y/%m/%d}〜)",
                      **who(p.user_id)})
+    # 韓国ゴルフツアー
+    for g in db.scalars(select(GolfLog).where(GolfLog.at >= t0, GolfLog.at < t1)):
+        logs.append({"_id": g.id, "at": iso(g.at), "kind": "golf", "kind_label": "ゴルフ",
+                     "action": GOLF_ACTIONS.get(g.action, g.action), "target": g.target,
+                     "link": f"/golf?d={g.date.isoformat()}" if g.date else "/golf", "detail": g.detail, **who(g.user_id)})
     # 同じ秒の操作は記録順(各テーブルのID順)で並べる
     logs.sort(key=lambda x: (x["at"], x.pop("_id")), reverse=True)
     return logs
@@ -1423,9 +1432,286 @@ def security_alerts(_: User = Depends(admin_user), db: Session = Depends(get_db)
             "mobile": counts.get("mobile_blocked", 0)}
 
 
+# ---------- 韓国ゴルフツアー ----------
+GOLF_AGENTS = ["JP", "COOL", "NIC", "DRT", "SON TOUR", "大韓"]  # 選択肢の初期値。直接入力したAG名は次から選択肢に加わる
+GOLF_AIRPORTS = ["熊本", "福岡", "大分"]
+GOLF_VEHICLES = ["叶", "バス", "トラ", "白浜"]
+GOLF_DIRECTIONS = {"in": "迎え", "out": "送り"}
+GOLF_FIELDS = [("check_in", "チェックイン"), ("nights", "泊数"), ("pax", "人数"), ("name", "予約名"), ("agent", "AG名"),
+               ("golf_total", "ゴルフ延べ人数"), ("pickup_date", "迎え"), ("pickup_airport", "迎えの空港"),
+               ("dropoff_date", "送り"), ("dropoff_airport", "送りの空港")]
+GOLF_IMPORT_MAX = 5 * 1024 * 1024
+GolfText = Annotated[str, Field(max_length=200)]
+
+
+def golf_editor(user: User = Depends(current_user)) -> User:
+    if user.role not in GOLF_EDIT_ROLES:
+        raise HTTPException(403, "レストランのアカウントでは編集できません")
+    return user
+
+
+def golf_text(v) -> str:
+    """表記ゆれを防ぐため、全角英数字は半角に、英字は大文字に、空白は1つにそろえる"""
+    return " ".join(unicodedata.normalize("NFKC", str(v or "")).split()).upper()
+
+
+class GolfBookingIn(BaseModel):
+    check_in: date
+    nights: int = Field(ge=1, le=60)
+    pax: int = Field(ge=1, le=999)
+    name: GolfText
+    agent: GolfText
+    golf_total: int = Field(ge=0, le=99999)
+    pickup_date: date | None = None
+    pickup_airport: GolfText = ""
+    dropoff_date: date | None = None
+    dropoff_airport: GolfText = ""
+
+    @field_validator("check_in", "pickup_date", "dropoff_date")
+    @classmethod
+    def _year(cls, v):
+        if v and not 2000 <= v.year <= 2100:
+            raise ValueError("日付の年を確認してください")
+        return v
+
+    @field_validator("name", "agent")
+    @classmethod
+    def _required(cls, v, info):
+        v, label, size = golf_text(v), *(("予約名", 128) if info.field_name == "name" else ("AG名", 64))
+        if not v:
+            raise ValueError(f"{label}を入力してください")
+        if len(v) > size:
+            raise ValueError(f"{label}は{size}文字以内にしてください")
+        return v
+
+    @field_validator("pickup_airport", "dropoff_airport")
+    @classmethod
+    def _airport(cls, v):
+        v = golf_text(v).removesuffix("空港").strip()
+        if len(v) > 32:
+            raise ValueError("空港名は32文字以内にしてください")
+        return v
+
+    def values(self) -> dict:
+        v = self.model_dump()
+        for k in ("pickup", "dropoff"):
+            if v[f"{k}_date"] is None:
+                v[f"{k}_airport"] = ""
+        return {**v, "check_out": self.check_in + timedelta(days=self.nights)}
+
+
+def golf_dict(b: GolfBooking) -> dict:
+    d = lambda v: v.isoformat() if v else None
+    return {"id": b.id, "check_in": d(b.check_in), "check_out": d(b.check_out), "nights": b.nights, "pax": b.pax,
+            "name": b.name, "agent": b.agent, "golf_total": b.golf_total,
+            "pickup_date": d(b.pickup_date), "pickup_airport": b.pickup_airport,
+            "dropoff_date": d(b.dropoff_date), "dropoff_airport": b.dropoff_airport}
+
+
+def golf_log(db: Session, user: User, action: str, *, b: GolfBooking | None = None, day: date | None = None,
+             target: str = "", detail: str = "") -> None:
+    db.add(GolfLog(user_id=user.id, action=action, booking_id=b.id if b else None, date=b.check_in if b else day,
+                   target=f"{b.check_in:%m/%d} {b.name}" if b else target, detail=detail))
+
+
+def golf_booking(db: Session, bid: int) -> GolfBooking:
+    b = db.get(GolfBooking, bid)
+    if not b or b.deleted_at is not None:
+        raise HTTPException(404, "この予約は見つかりません。ほかの人が削除した可能性があります")
+    return b
+
+
+@app.get("/api/golf/month")
+def golf_month(m: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """その月の表示に必要な予約(到着・宿泊・出発・送迎のどれかが月内にあるもの)と、選択肢・車両"""
+    if not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", m):
+        raise HTTPException(400, "月の指定が正しくありません")
+    first = date.fromisoformat(m + "-01")
+    last = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    alive = GolfBooking.deleted_at.is_(None)
+    rows = db.scalars(select(GolfBooking).where(alive, or_(
+        and_(GolfBooking.check_in <= last, GolfBooking.check_out >= first),
+        GolfBooking.pickup_date.between(first, last), GolfBooking.dropoff_date.between(first, last),
+    )).order_by(GolfBooking.check_in, GolfBooking.id))
+
+    def used(col) -> list[str]:  # 使い始めた順(行の色が後から変わらないように)
+        return list(db.scalars(select(col).where(alive, col != "").group_by(col).order_by(func.min(GolfBooking.id))))
+
+    vehicles: dict[str, list[str]] = {}
+    for v in db.scalars(select(GolfVehicle).where(GolfVehicle.date.between(first, last))):
+        vehicles.setdefault(f"{v.date.isoformat()}{v.direction}", []).append(v.name)
+    return {"month": m, "can_edit": user.role in GOLF_EDIT_ROLES, "bookings": [golf_dict(b) for b in rows],
+            "agents": list(dict.fromkeys(GOLF_AGENTS + used(GolfBooking.agent))),
+            "airports": list(dict.fromkeys(GOLF_AIRPORTS + used(GolfBooking.pickup_airport)
+                                           + used(GolfBooking.dropoff_airport))),
+            "vehicle_names": GOLF_VEHICLES, "vehicles": {k: sorted(v) for k, v in sorted(vehicles.items())}}
+
+
+@app.post("/api/golf/bookings")
+def create_golf_booking(body: GolfBookingIn, user: User = Depends(golf_editor), db: Session = Depends(get_db)):
+    b = GolfBooking(**body.values(), created_by=user.id, updated_by=user.id)
+    db.add(b)
+    db.flush()
+    golf_log(db, user, "create", b=b, detail=f"{b.nights}泊、{b.pax}名、AG名 {b.agent}")
+    db.commit()
+    return golf_dict(b)
+
+
+@app.put("/api/golf/bookings/{bid}")
+def update_golf_booking(bid: int, body: GolfBookingIn, user: User = Depends(golf_editor),
+                        db: Session = Depends(get_db)):
+    b = golf_booking(db, bid)
+    values = body.values()
+    show = lambda k, v: ("なし" if k.endswith("_date") else "未定") if v in (None, "") else str(v)
+    diff = [f"{label}: {show(k, getattr(b, k))} → {show(k, values[k])}"
+            for k, label in GOLF_FIELDS if getattr(b, k) != values[k]]
+    if diff:
+        for k, v in values.items():
+            setattr(b, k, v)
+        b.updated_at, b.updated_by = now_jst(), user.id
+        golf_log(db, user, "update", b=b, detail="、".join(diff))
+        db.commit()
+    return golf_dict(b)
+
+
+@app.delete("/api/golf/bookings/{bid}")
+def delete_golf_booking(bid: int, user: User = Depends(golf_editor), db: Session = Depends(get_db)):
+    b = golf_booking(db, bid)
+    b.deleted_at = b.updated_at = now_jst()
+    b.updated_by = user.id
+    golf_log(db, user, "delete", b=b, detail=f"{b.nights}泊、{b.pax}名、AG名 {b.agent}")
+    db.commit()
+    return {"ok": True}
+
+
+class GolfVehicleIn(BaseModel):
+    date: date
+    direction: Literal["in", "out"]
+    name: str
+    on: bool
+
+
+@app.put("/api/golf/vehicles")
+def put_golf_vehicle(body: GolfVehicleIn, user: User = Depends(golf_editor), db: Session = Depends(get_db)):
+    if body.name not in GOLF_VEHICLES:
+        raise HTTPException(400, "車両の指定が正しくありません")
+    row = db.get(GolfVehicle, (body.date, body.direction, body.name))
+    if bool(row) != body.on:
+        if row:
+            db.delete(row)
+        else:
+            db.add(GolfVehicle(date=body.date, direction=body.direction, name=body.name))
+        golf_log(db, user, "vehicle", day=body.date, target=f"{body.date:%m/%d} {GOLF_DIRECTIONS[body.direction]}",
+                 detail=f"{body.name}を{'追加' if body.on else '取り消し'}")
+        try:
+            db.commit()
+        except IntegrityError:  # 同時に同じ車両が追加された。結果は同じなのでそのままでよい
+            db.rollback()
+    return {"ok": True}
+
+
+async def golf_upload(request: Request) -> bytes:
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > GOLF_IMPORT_MAX:
+            raise HTTPException(413, "ファイルが大きすぎます(5MBまで)")
+    return bytes(data)
+
+
+def parse_golf_xlsx(data: bytes) -> tuple[list[dict], set, list[str]]:
+    """従来の管理表(Excel)を読む。戻り値: 予約、車両(日・方向・名前)、確認が必要な点"""
+    from openpyxl import load_workbook
+    try:
+        ws = load_workbook(BytesIO(data), data_only=True).active
+        cells = list(ws.iter_rows(max_row=5000, max_col=30))
+    except Exception:
+        raise HTTPException(400, "Excelファイル(.xlsx)として読み込めませんでした")
+    heads = {"チェックイン": "check_in", "泊数": "nights", "人数": "pax", "予約名": "name", "宿泊延べ人数": "stay",
+             "ゴルフ延べ人数": "golf_total", "AG名": "agent"}
+    top = next((i for i, row in enumerate(cells) if sum(golf_text(c.value) in heads for c in row) == len(heads)), None)
+    if top is None:
+        raise HTTPException(400, "見出し(チェックイン・泊数・人数・予約名・宿泊延べ人数・ゴルフ延べ人数・AG名)が見つかりません")
+    col = {heads[golf_text(c.value)]: i for i, c in enumerate(cells[top]) if golf_text(c.value) in heads}
+    rows, vehicles, notes, day = [], set(), [], None
+    for row in cells[top + 1:]:
+        n = row[0].row
+        v = row[col["check_in"]].value
+        if isinstance(v, datetime):
+            day = v.date()
+        elif isinstance(v, (int, float)):  # 日付が数値のまま入っている(Excel の通し番号)
+            day = date(1899, 12, 30) + timedelta(days=int(v)) if 36526 <= v <= 73415 else None
+        elif v is not None:  # 「累計」などの行に来たら終わり
+            break
+        for i, c in enumerate(row):  # 予約の左側=迎え、右側=送り の車両とメモ
+            way = "in" if i < col["check_in"] else "out" if i > col["agent"] else None
+            if not way or not isinstance(c.value, str) or not c.value.strip():
+                continue
+            parts = ["白浜" if p == "白" else p for p in re.split(r"[・、,/\s]+", golf_text(c.value)) if p]
+            if day and all(p in GOLF_VEHICLES for p in parts):
+                vehicles |= {(day, way, p) for p in parts}
+            else:
+                notes.append(f"{n}行目: メモ「{golf_text(c.value)}」は取り込みません。必要なら予約の送迎の日付を直してください")
+        name = golf_text(row[col["name"]].value)
+        if not name:
+            continue
+        try:
+            num = lambda k: int(re.sub(r"\D", "", golf_text(row[col[k]].value)))
+            nights, pax = num("nights"), num("pax")
+            golf = row[col["golf_total"]].value
+            fill = row[col["name"]].fill
+            color = fill.fgColor
+            white = (color.type == "theme" and color.theme == 0) or (color.type == "rgb" and color.rgb[-6:] == "FFFFFF")
+            ride = fill.fill_type == "solid" and not white  # 色の付いた行が送迎あり
+            b = GolfBookingIn(check_in=day, nights=nights, pax=pax, name=name, agent=row[col["agent"]].value or "",
+                              golf_total=pax * nights if golf is None else golf,
+                              pickup_date=day if ride else None,
+                              dropoff_date=day + timedelta(days=nights) if ride else None)
+        except (ValueError, TypeError, OverflowError):
+            notes.append(f"{n}行目: {name} は日付・泊数・人数などを読み取れないため取り込みません")
+            continue
+        if row[col["stay"]].value not in (None, pax * nights):
+            notes.append(f"{n}行目: {name} の宿泊延べ人数が「人数×泊数」と違います。{pax * nights} として取り込みます")
+        rows.append(b.values())
+    return rows, vehicles, notes
+
+
+@app.post("/api/golf/import")
+def import_golf(commit: bool = False, data: bytes = Depends(golf_upload), user: User = Depends(admin_user),
+                db: Session = Depends(get_db)):
+    """従来の管理表を取り込む。commit=false なら内容の確認だけ。登録済みの同じ予約は飛ばす"""
+    rows, vehicles, notes = parse_golf_xlsx(data)
+    key = lambda get: tuple(get(k) for k in ("check_in", "nights", "pax", "name", "agent"))
+    have = Counter()
+    if rows:
+        have.update(key(lambda k: getattr(b, k)) for b in db.scalars(select(GolfBooking).where(
+            GolfBooking.deleted_at.is_(None),
+            GolfBooking.check_in.between(min(r["check_in"] for r in rows), max(r["check_in"] for r in rows)))))
+    new = []
+    for r in rows:
+        k = key(r.get)
+        if have[k]:
+            have[k] -= 1
+        else:
+            new.append(r)
+    out = {"found": len(rows), "new": len(new), "skipped": len(rows) - len(new), "notes": notes,
+           "pax": sum(r["pax"] for r in new), "stay": sum(r["pax"] * r["nights"] for r in new),
+           "golf": sum(r["golf_total"] for r in new), "rides": sum(r["pickup_date"] is not None for r in new),
+           "first": min((r["check_in"] for r in new), default=None), "last": max((r["check_in"] for r in new), default=None)}
+    if commit and new:
+        db.add_all(GolfBooking(**r, created_by=user.id, updated_by=user.id) for r in new)
+        for d, way, name in sorted(vehicles):
+            if not db.get(GolfVehicle, (d, way, name)):
+                db.add(GolfVehicle(date=d, direction=way, name=name))
+        golf_log(db, user, "import", day=out["first"], target="Excel取り込み",
+                 detail=f"{len(new)}件を登録" + (f"、登録済みの{out['skipped']}件は対象外" if out["skipped"] else ""))
+        db.commit()
+    return out
+
+
 # ---------- ページ ----------
 PAGES = {"dinner", "breakfast", "dinner-summary", "breakfast-summary", "dinner-report", "breakfast-report",
-         "table-assign", "layout-edit", "logs", "admin", "store-master"}
+         "table-assign", "layout-edit", "golf", "logs", "admin", "store-master"}
 ADMIN_PAGES = {"admin", "store-master", "layout-edit"}  # 管理者・developer だけが開けるページ
 
 

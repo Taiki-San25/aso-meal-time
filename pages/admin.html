@@ -68,7 +68,7 @@
         <label>ロール<select name="role" ${self ? 'disabled' : ''}>
           ${selectableRoles().map(([k, v]) => `<option value="${k}"${(u ? u.role : 'front') === k ? ' selected' : ''}>${v}</option>`).join('')}
         </select></label>
-        <p class="muted" style="margin:-6px 0 0;font-size:12px">管理者のみ管理者ページを利用できます。フロント・レストランは管理表を利用できます。</p>
+        <p class="muted" style="margin:-6px 0 0;font-size:12px">管理者のみ管理者ページを利用できます。フロント・レストランは管理表を利用できます(韓国ゴルフツアーは、レストランは閲覧のみ)。</p>
         ${isNew ? '' : `<label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''} ${self ? 'disabled' : ''}>有効(外すとログインできなくなります)</label>`}
       </form>`,
       buttons: [{ label: 'キャンセル' }, {
