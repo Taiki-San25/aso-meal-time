@@ -1522,12 +1522,17 @@ def golf_booking(db: Session, bid: int) -> GolfBooking:
 
 
 @app.get("/api/golf/month")
-def golf_month(m: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """その月の表示に必要な予約(到着・宿泊・出発・送迎のどれかが月内にあるもの)と、選択肢・車両"""
+def golf_month(m: str, to: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """その月(to があれば翌月まで)の表示に必要な予約(到着・宿泊・出発・送迎のどれかが期間内にあるもの)と、選択肢・車両"""
     if not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", m):
         raise HTTPException(400, "月の指定が正しくありません")
     first = date.fromisoformat(m + "-01")
-    last = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    after = (first + timedelta(days=32)).replace(day=1)
+    if to and to != m:
+        if to != f"{after:%Y-%m}":
+            raise HTTPException(400, "月の指定が正しくありません")
+        after = (after + timedelta(days=32)).replace(day=1)
+    last = after - timedelta(days=1)
     alive = GolfBooking.deleted_at.is_(None)
     rows = db.scalars(select(GolfBooking).where(alive, or_(
         and_(GolfBooking.check_in <= last, GolfBooking.check_out >= first),

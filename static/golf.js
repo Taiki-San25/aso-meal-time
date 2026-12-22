@@ -1,4 +1,4 @@
-/* golf.js — 韓国ゴルフツアーの予約管理(日別: カレンダーと選んだ日 / 一覧: 月の全予約) */
+/* golf.js — 韓国ゴルフツアーの予約管理(チャート: 宿泊期間の棒と選んだ日の送迎 / 一覧: 月の全予約) */
 (function () {
   const { esc, api, toast } = AMT;
   const root = document.getElementById('golf');
@@ -22,27 +22,35 @@
   const px = b => b.pax, stayOf = b => b.pax * b.nights;
 
   const d0 = new URLSearchParams(location.search).get('d');
-  const st = { view: 'day', day: validDate(d0) ? d0 : today, tab: 'in', q: '', ag: '' };
-  st.month = st.day.slice(0, 7);
+  // range: チャートに出す日数(0 = 1か月)、from: 2週間表示の最初の日、off: 隠しているAG名
+  const st = { view: 'day', day: validDate(d0) ? d0 : today, range: innerWidth < 900 ? 14 : 0, from: '', q: '', off: new Set(), focus: 0 };
+  function setDay(day) {
+    st.day = day;
+    st.month = day.slice(0, 7);
+    if (st.range && !(st.from && day >= st.from && day < add(st.from, st.range))) st.from = add(day, -3);
+  }
+  setDay(st.day);
   let data = { can_edit: false, bookings: [], agents: [], airports: [], vehicle_names: [], vehicles: {} };
 
   root.innerHTML = `
     <div class="toolbar">
       <div class="dateNav">
-        <button type="button" class="iconBtn" data-mon="-1" aria-label="前の月"><i class="ti ti-chevron-left"></i></button>
+        <button type="button" class="iconBtn" data-mon="-1" aria-label="前へ"><i class="ti ti-chevron-left"></i></button>
         <span class="mon" id="gfMon"></span>
-        <button type="button" class="iconBtn" data-mon="1" aria-label="次の月"><i class="ti ti-chevron-right"></i></button>
+        <button type="button" class="iconBtn" data-mon="1" aria-label="次へ"><i class="ti ti-chevron-right"></i></button>
         <button type="button" class="btn" data-today>今日</button>
       </div>
-      <span class="seg"><button type="button" data-v="day">日別</button><button type="button" data-v="list">一覧</button></span>
-      <input id="gfQ" type="search" placeholder="予約名で検索" aria-label="予約名で検索" hidden>
-      <select id="gfAg" aria-label="AG名" hidden></select>
+      <span class="seg"><button type="button" data-v="day">チャート</button><button type="button" data-v="list">一覧</button></span>
+      <span class="seg" id="gfRange"><button type="button" data-range="0">1か月</button><button type="button" data-range="14">2週間</button></span>
+      <input id="gfQ" type="search" placeholder="予約名で検索" aria-label="予約名で検索">
+      <span class="ags" id="gfAgs" role="group" aria-label="AG名(押すと表示を切り替え)"></span>
       <div class="barRight">
         <button type="button" class="btn" data-import hidden><i class="ti ti-file-import"></i>Excel取り込み</button>
         <button type="button" class="btn primary" data-add hidden><i class="ti ti-plus"></i>新規予約</button>
       </div>
     </div>
     <div id="gfView"></div>
+    <div id="gfTip" hidden></div>
     <dialog id="gfDlg"><form id="gfForm" novalidate>
       <div class="modalHead"><h2 id="gfTitle"></h2><button type="button" class="iconBtn" id="gfX" aria-label="閉じる"><i class="ti ti-x"></i></button></div>
       <div class="modalBody">
@@ -65,17 +73,30 @@
       </div>
       <div class="modalFoot"><button type="button" class="btn danger" id="gfDel">削除</button><button type="button" class="btn" id="gfCancel">キャンセル</button><button class="btn primary" id="gfSave"></button></div>
     </form></dialog>`;
-  const view = $('gfView'), dlg = $('gfDlg'), form = $('gfForm'), f = form.elements;
+  const view = $('gfView'), tip = $('gfTip'), dlg = $('gfDlg'), form = $('gfForm'), f = form.elements;
+
+  // ---------- 表示する期間 ----------
+  const twoWeeks = () => st.view === 'day' && st.range > 0;
+  const firstDay = () => twoWeeks() ? st.from : st.month + '-01';
+  const dayCount = () => twoWeeks() ? st.range : new Date(Date.UTC(+st.month.slice(0, 4), +st.month.slice(5), 0)).getUTCDate();
+  const lastDay = () => add(firstDay(), dayCount() - 1);
+  const diff = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
 
   // ---------- 読み込み ----------
-  let raw = '', loadNo = 0;
+  let raw = '', loaded = '', loadNo = 0;
+  const query = () => {
+    const to = lastDay().slice(0, 7), m = firstDay().slice(0, 7);
+    return `m=${m}${to !== m ? `&to=${to}` : ''}`;
+  };
   async function load(force) {
-    const no = ++loadNo, d = await api(`/api/golf/month?m=${st.month}`);
-    if (no !== loadNo) return;  // 続けて月を変えたときは、最後に頼んだ月だけ使う
+    const no = ++loadNo, q = query(), d = await api(`/api/golf/month?${q}`);
+    if (no !== loadNo) return;  // 続けて期間を変えたときは、最後に頼んだ期間だけ使う
     const text = JSON.stringify(d);
     if (!force && text === raw) return;
     raw = text;
+    loaded = q;
     data = d;
+    tip.dataset.id = '';
     draw();
   }
 
@@ -83,7 +104,7 @@
   const arrivals = d => data.bookings.filter(b => b.check_in === d);
   const departures = d => data.bookings.filter(b => b.check_out === d);
   const staying = d => data.bookings.filter(b => b.check_in <= d && b.check_out > d);
-  const monthRows = () => data.bookings.filter(b => b.check_in.startsWith(st.month));
+  const periodRows = () => { const a = firstDay(), z = lastDay(); return data.bookings.filter(b => b.check_in >= a && b.check_in <= z); };
   const rides = (d, way) => data.bookings.filter(b => (way === 'in' ? b.pickup_date : b.dropoff_date) === d);
   const airportOf = (b, way) => way === 'in' ? b.pickup_airport : b.dropoff_airport;
   function byAirport(list, way) {
@@ -112,7 +133,13 @@
     <div class="foot"><span id="gfTotal" class="bar"></span></div></div>`;
 
   let scroll = { key: '', top: 0 };
-  view.addEventListener('scroll', e => { if (e.target.matches?.('.rows')) scroll.top = e.target.scrollTop; }, true);
+  view.addEventListener('scroll', e => { if (e.target.matches?.('.rows,.gantt')) scroll.top = e.target.scrollTop; }, true);
+
+  // 同じ内容の描き直し(自動更新など)ではスクロール位置を保ち、期間や検索が変わったら先頭に戻す
+  function keepScroll(box, key) {
+    if (key !== scroll.key) scroll = { key, top: 0 };
+    box.scrollTop = scroll.top;
+  }
 
   function fillRows(rows) {
     const box = view.querySelector('.rows');
@@ -122,71 +149,95 @@
         <td class="ag" title="${esc(b.agent)}">${esc(b.agent)}</td><td title="${esc(rideTip(b))}">${esc(rideText(b))}</td></tr>`).join('');
     box.querySelector('.empty').hidden = rows.length > 0;
     $('gfTotal').innerHTML = `<span>${rows.length}組</span><span>${sum(rows, px).toLocaleString()}名</span><span>宿泊延べ <b>${sum(rows, stayOf).toLocaleString()}</b></span><span>ゴルフ延べ <b>${sum(rows, b => b.golf_total).toLocaleString()}</b></span>`;
-    // 同じ内容の描き直し(自動更新など)ではスクロール位置を保ち、日・タブ・検索などが変わったら先頭に戻す
-    const key = [st.view, st.view === 'day' ? st.day + st.tab : st.month, st.q, st.ag].join('|');
-    if (key !== scroll.key) scroll = { key, top: 0 };
-    box.scrollTop = scroll.top;
+    keepScroll(box, [st.view, st.month, st.q, ...st.off].join('|'));
   }
 
-  function calendar() {
-    const first = st.month + '-01', lead = dow(first);
-    let h = [...WD].map((w, i) => `<div class="wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</div>`).join('') + '<div class="blank"></div>'.repeat(lead);
-    let n = lead;
-    for (let d = first; d.startsWith(st.month); d = add(d, 1), n++) {
-      const a = sum(arrivals(d), px), o = sum(departures(d), px), s = sum(staying(d), px), w = dow(d);
-      h += `<button type="button" class="cell ${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}${d === st.day ? ' on' : ''}${d === today ? ' today' : ''}" data-d="${d}" ${d === st.day ? 'aria-current="date"' : ''}>
-        <p class="st"><span class="d">${+d.slice(8)}</span>${s ? `<span title="宿泊中 ${s}名"><i class="lg">宿</i>泊<b>${s}</b></span>` : ''}</p>${a ? `<p class="in">到着<b>${a}</b></p>` : ''}${o ? `<p class="out">出発<b>${o}</b></p>` : ''}</button>`;
-    }
-    return `<div class="cal">${h}${'<div class="blank"></div>'.repeat((7 - n % 7) % 7)}</div>`;
-  }
-
-  function rideCard(way) {
-    const list = rides(st.day, way), total = sum(list, px), nic = sum(list.filter(b => b.agent === 'NIC'), px);
-    const ap = byAirport(list, way), on = data.vehicles[st.day + way] || [];
-    return `<section class="tr"><h3 class="${way}"><i class="ti ti-${way === 'in' ? 'plane-arrival' : 'plane-departure'}"></i>${way === 'in' ? '迎え' : '送り'}<small>${way === 'in' ? '空港→ホテル' : 'ホテル→空港'}</small><b>${total}名</b></h3>
-      <div class="grp aps" title="${esc(ap.map(([a, n]) => `${apName(a)} ${n}名`).join('、'))}">${ap.map(([a, n]) => `<span class="${a ? '' : 'nap'}">${esc(apName(a))} <b>${n}</b>名</span>`).join('') || '<span>―</span>'}</div>
-      <div class="grp"><span>COOL・JPほか <b>${total - nic}</b>名</span><span>NIC <b>${nic}</b>名</span></div>
-      <div class="veh">${data.vehicle_names.map(v => `<button type="button" data-veh="${esc(v)}" data-way="${way}" aria-pressed="${on.includes(v)}" ${data.can_edit ? '' : 'disabled'}>${esc(v)}</button>`).join('')}${total && !on.length ? '<span class="warn">車両未定</span>' : ''}</div></section>`;
-  }
-
-  const TABS = { in: ['到着', arrivals], out: ['出発', departures], stay: ['宿泊中', staying] };
   const norm = s => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toUpperCase();
-  const listRows = () => monthRows().filter(b => (!st.ag || b.agent === st.ag) && b.name.includes(norm(st.q)));
-  const refill = () => fillRows(st.view === 'day' ? TABS[st.tab][1](st.day) : listRows());
+  const shown = b => !st.off.has(b.agent) && b.name.includes(norm(st.q));
+  const rideMark = b => b.pickup_date && b.dropoff_date ? '' : b.pickup_date ? '迎えのみ' : b.dropoff_date ? '送りのみ' : '送迎×';
+
+  function gantt() {
+    const a = firstDay(), n = dayCount(), z = lastDay(), days = Array.from({ length: n }, (_, i) => add(a, i));
+    const cls = d => `${dow(d) === 0 ? ' sun' : dow(d) === 6 ? ' sat' : ''}${d === st.day ? ' on' : ''}${d === today ? ' today' : ''}`;
+    const line = (label, count, c, way) => `<div class="gRow"><span>${label}</span>${days.map(d => {
+      const v = count(d), warn = way && v && !data.vehicles[d + way]?.length;
+      return `<span class="${v ? c : 'z'}${warn ? ' noVeh' : ''}${d === st.day ? ' on' : ''}"${warn ? ' title="車両未定"' : ''}>${v || '·'}</span>`;
+    }).join('')}</div>`;
+    // 空いた行に次の予約を詰める。棒は到着日の真ん中から出発日の真ん中まで(同じ日の出発と到着が1行に並ぶ)
+    const vis = data.bookings.filter(b => b.check_out >= a && b.check_in <= z)
+      .sort((x, y) => x.check_in < y.check_in ? -1 : x.check_in > y.check_in ? 1 : y.nights - x.nights || x.id - y.id);
+    const ends = [];
+    const bars = vis.map(b => {
+      let lane = ends.findIndex(e => e <= b.check_in);
+      if (lane < 0) lane = ends.length;
+      ends[lane] = b.check_out;
+      const from = Math.max(0, diff(a, b.check_in) + .5), to = Math.min(n, diff(a, b.check_out) + .5), mark = rideMark(b);
+      return `<button type="button" class="gBar${shown(b) ? '' : ' dim'}${b.check_in < a ? ' cutL' : ''}${b.check_out > z ? ' cutR' : ''}" data-id="${b.id}"
+        style="${color(b.agent)};--l:${lane};--x:${from / n};--w:${(to - from) / n}" aria-label="${esc(`${b.name} ${b.pax}名 ${b.agent} ${md(b.check_in)}から${b.nights}泊`)}"><b>${b.pax}</b><span>${esc(b.name)}</span>${mark ? `<i>${mark}</i>` : ''}</button>`;
+    }).join('');
+    return `<div class="gantt" style="--n:${n}"><div class="gTop">
+        <div class="gRow gDays"><span></span>${days.map(d => `<button type="button" class="${cls(d)}" data-d="${d}" aria-label="${md(d)}" ${d === st.day ? 'aria-current="date"' : ''}><b>${+d.slice(8)}</b>${WD[dow(d)]}</button>`).join('')}</div>
+        ${line('宿泊(名)', d => sum(staying(d), px), 'st')}${line('迎え(名)', d => sum(rides(d, 'in'), px), 'in', 'in')}${line('送り(名)', d => sum(rides(d, 'out'), px), 'out', 'out')}
+      </div><div class="gBody" style="--rows:${ends.length}">${days.map((d, i) => `<i class="gCol${dow(d) % 6 ? '' : ' we'}${d === st.day ? ' on' : ''}" style="--x:${i / n}"></i>`).join('')}${bars}</div>
+      ${vis.length ? '' : '<div class="empty">この期間の予約はありません</div>'}</div>`;
+  }
+
+  // 選んだ日の到着・出発と送迎
+  function dayPart(way) {
+    const isIn = way === 'in', list = rides(st.day, way), total = sum(list, px), nic = sum(list.filter(b => b.agent === 'NIC'), px);
+    const groups = (isIn ? arrivals : departures)(st.day), all = [...groups, ...list.filter(b => !groups.includes(b))];
+    const on = data.vehicles[st.day + way] || [];
+    return `<section><div class="dLine"><span>${isIn ? '到着' : '出発'} <b>${groups.length}</b>組 <b>${sum(groups, px)}</b>名</span>
+        <strong class="${way}"><i class="ti ti-${isIn ? 'plane-arrival' : 'plane-departure'}"></i>${isIn ? '迎え' : '送り'} ${total}名</strong>
+        ${total ? `<span>${byAirport(list, way).map(([a, n]) => `<span class="${a ? '' : 'nap'}">${esc(apName(a))} <b>${n}</b></span>`).join('　')}</span><span class="muted2">NIC <b>${nic}</b>／ほか <b>${total - nic}</b></span>` : ''}
+        <span class="veh">${data.vehicle_names.map(v => `<button type="button" data-veh="${esc(v)}" data-way="${way}" aria-pressed="${on.includes(v)}" ${data.can_edit ? '' : 'disabled'}>${esc(v)}</button>`).join('')}${total && !on.length ? '<span class="warn">車両未定</span>' : ''}</span></div>
+      <div class="dNames">${all.map(b => `<button type="button" data-id="${b.id}" data-way="${way}" style="${color(b.agent)}" title="${esc([b.agent, rideTip(b) || '送迎なし'].join('\n'))}"><b>${b.pax}</b> ${esc(b.name)}</button>`).join('') || `<span class="muted2">${isIn ? '到着' : '出発'}する組はありません</span>`}</div></section>`;
+  }
+
+  function drawChart() {
+    // 描き直しでキーボードの位置を失わないようにする
+    const el = view.contains(document.activeElement) ? document.activeElement : null, box = el?.closest('.gantt') ? '.gantt' : '.gDay';
+    const at = el && Object.entries(el.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
+    view.innerHTML = `${gantt()}<div class="gDay"><h2>${md(st.day)}<small>宿泊 ${sum(staying(st.day), px)}名</small></h2>${dayPart('in')}${dayPart('out')}</div>`;
+    const g = view.querySelector('.gantt');
+    keepScroll(g, ['day', firstDay(), dayCount()].join('|'));
+    if (at) view.querySelector(`${box} ${at}`)?.focus({ preventScroll: true });
+    const bar = st.focus && g.querySelector(`[data-id="${st.focus}"]`);
+    if (bar) {  // 登録・変更した予約が見える位置まで動かして目立たせる
+      bar.scrollIntoView({ block: 'center' });
+      bar.classList.add('flash');
+    }
+    st.focus = 0;
+  }
+
+  function drawContent() {
+    tip.hidden = true;
+    if (st.view === 'day') return drawChart();
+    if (!view.querySelector('.tbl')) view.innerHTML = TABLE;
+    fillRows(periodRows().filter(shown));
+  }
 
   function draw() {
     root.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === st.view)));
-    $('gfMon').textContent = `${st.month.slice(0, 4)}年${+st.month.slice(5)}月`;
-    const m = monthRows();
-    $('gfKpi').innerHTML = `<span>予約 <b>${m.length}</b>組</span><span>宿泊延べ <b>${sum(m, stayOf).toLocaleString()}</b></span><span>ゴルフ延べ <b>${sum(m, b => b.golf_total).toLocaleString()}</b></span>`;
+    root.querySelectorAll('[data-range]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.range === st.range)));
+    $('gfMon').textContent = twoWeeks() ? `${md(firstDay())}〜` : `${st.month.slice(0, 4)}年${+st.month.slice(5)}月`;
+    const m = periodRows(), list = st.view === 'list', a = firstDay(), z = lastDay();
+    $('gfKpi').innerHTML = `<span>${twoWeeks() ? '2週間の到着' : '予約'} <b>${m.length}</b>組</span><span>宿泊延べ <b>${sum(m, stayOf).toLocaleString()}</b></span><span>ゴルフ延べ <b>${sum(m, b => b.golf_total).toLocaleString()}</b></span>`;
     root.querySelector('[data-add]').hidden = !data.can_edit;
-    const list = st.view === 'list';
-    $('gfQ').hidden = $('gfAg').hidden = !list;
+    $('gfRange').hidden = list;
     root.querySelector('[data-import]').hidden = !(list && AMT.meInfo?.is_admin);
+    const used = new Set((list ? m : data.bookings.filter(b => b.check_out >= a && b.check_in <= z)).map(b => b.agent));
+    const focus = $('gfAgs').contains(document.activeElement) ? document.activeElement.dataset.ag : null;
+    $('gfAgs').innerHTML = data.agents.filter(ag => used.has(ag)).map(ag => `<button type="button" data-ag="${esc(ag)}" aria-pressed="${!st.off.has(ag)}" style="${color(ag)}">${esc(ag)}</button>`).join('');
+    if (focus) $('gfAgs').querySelector(`[data-ag="${CSS.escape(focus)}"]`)?.focus();
     view.className = st.view;
-    if (st.view === 'day') {
-      const focus = view.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
-      view.innerHTML = `${calendar()}<div class="side"><div class="bar"><h2>${md(st.day)}</h2><span class="sp"></span><span class="seg">${Object.entries(TABS).map(([k, [label, get]]) => {
-        const r = get(st.day);
-        return `<button type="button" data-tab="${k}" aria-pressed="${st.tab === k}">${label} ${r.length}組 ${sum(r, px)}名</button>`;
-      }).join('')}</span></div><div class="trs">${rideCard('in')}${rideCard('out')}</div>${TABLE}</div>`;
-      // 描き直しでキーボードの位置を失わないようにする
-      if (focus?.d) view.querySelector(`[data-d="${focus.d}"]`)?.focus();
-      else if (focus?.tab) view.querySelector(`[data-tab="${focus.tab}"]`)?.focus();
-      else if (focus?.veh) view.querySelector(`[data-veh="${focus.veh}"][data-way="${focus.way}"]`)?.focus();
-    } else {
-      if (!view.querySelector('.tbl') || view.querySelector('.cal')) view.innerHTML = `<div class="side">${TABLE}</div>`;
-      if (!data.agents.includes(st.ag)) st.ag = '';
-      $('gfAg').innerHTML = '<option value="">すべてのAG</option>' + data.agents.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
-      $('gfAg').value = st.ag;
-    }
-    refill();
+    drawContent();
     const u = new URL(location.href);
     u.searchParams.set('d', st.day);
     history.replaceState(null, '', u);
   }
 
-  // 日別⇔一覧: 一覧は右から、日別は左から入る
+  // チャート⇔一覧: 一覧は右から、チャートは左から入る
   let swTimer = 0;
   function switchView(v) {
     if (v === st.view) return;
@@ -195,20 +246,33 @@
     root.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
     clearTimeout(swTimer);
     view.getAnimations().forEach(a => a.cancel());
-    if (matchMedia('(prefers-reduced-motion:reduce)').matches) return draw();
+    if (matchMedia('(prefers-reduced-motion:reduce)').matches) return sync();
     view.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-2 * dir}em)` }], { duration: 110, easing: 'ease-in', fill: 'forwards' });
     swTimer = setTimeout(() => {
       view.getAnimations().forEach(a => a.cancel());
-      draw();
+      sync();
       view.animate([{ opacity: 0, transform: `translateX(${4 * dir}em)` }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }, 110);
   }
 
+  // 表示して、足りない期間があれば読み込む
+  function sync() {
+    draw();
+    if (query() !== loaded) load(true).catch(() => {});
+  }
   function goTo(day) {
-    const changed = day.slice(0, 7) !== st.month;
-    st.day = day;
-    st.month = day.slice(0, 7);
-    if (changed) load(true).catch(() => {}); else draw();
+    setDay(day);
+    if (query() !== loaded) load(true).catch(() => {}); else draw();
+  }
+  function move(step) {
+    if (twoWeeks()) {
+      st.from = add(st.from, 7 * step);
+      return goTo(st.day >= st.from && st.day <= lastDay() ? st.day : st.from);
+    }
+    const d = parse(st.month + '-01');
+    d.setUTCMonth(d.getUTCMonth() + step);
+    const first = iso(d);
+    goTo(today.startsWith(first.slice(0, 7)) ? today : first);
   }
 
   // ---------- 登録・編集 ----------
@@ -284,7 +348,7 @@
       const r = await send();
       dlg.close();
       toast(done);
-      if (r.check_in) { st.day = r.check_in; st.month = r.check_in.slice(0, 7); st.tab = 'in'; }
+      if (r.check_in) { setDay(r.check_in); st.focus = r.id; }
       await load(true);
     } catch (e) {
       if (dlg.open) $('gfErr').textContent = e.message;  // お知らせは小窓の後ろに隠れるため、小窓の中にも出す
@@ -356,13 +420,14 @@
   // ---------- 操作 ----------
   root.addEventListener('click', async e => {
     if (dlg.contains(e.target)) return;
-    const t = e.target.closest('[data-v],[data-d],[data-tab],[data-veh],[data-mon],[data-today],[data-add],[data-import],tr[data-id]');
+    const t = e.target.closest('[data-v],[data-range],[data-ag],[data-d],[data-veh],[data-mon],[data-today],[data-add],[data-import],[data-id]');
     if (!t) return;
     const s = t.dataset;
     if (s.v) switchView(s.v);
     else if (s.d) goTo(s.d);
-    else if (s.tab) { st.tab = s.tab; draw(); }
-    else if (s.mon) { const d = parse(st.month + '-01'); d.setUTCMonth(d.getUTCMonth() + +s.mon); const first = iso(d); goTo(today.startsWith(first.slice(0, 7)) ? today : first); }
+    else if (s.range) { st.range = +s.range; st.from = ''; goTo(st.day); }
+    else if (s.ag) { if (!st.off.delete(s.ag)) st.off.add(s.ag); draw(); }
+    else if (s.mon) move(+s.mon);
     else if ('today' in s) goTo(today);
     else if ('add' in s) openForm();
     else if ('import' in s) openImport();
@@ -375,11 +440,26 @@
     } else openForm(data.bookings.find(b => b.id === +s.id));
   });
   root.addEventListener('input', e => {
-    if (e.target.id === 'gfQ') st.q = e.target.value;
-    else if (e.target.id === 'gfAg') st.ag = e.target.value;
-    else return;
-    refill();
+    if (e.target.id !== 'gfQ') return;
+    st.q = e.target.value;
+    drawContent();
   });
+
+  // 棒にマウスを合わせたときの詳細
+  view.addEventListener('mousemove', e => {
+    const id = +e.target.closest('.gBar')?.dataset.id, b = id && data.bookings.find(x => x.id === id);
+    tip.hidden = !b;
+    if (!b) return;
+    if (tip.dataset.id !== String(id)) {
+      tip.dataset.id = id;
+      tip.innerHTML = `<b>${esc(b.name)}</b>　${esc(b.agent)}<br>${md(b.check_in)} 〜 ${md(b.check_out)}　${b.nights}泊 ${b.pax}名<br>宿泊延べ ${stayOf(b)}／ゴルフ延べ ${b.golf_total}<br>${esc(rideTip(b) || '送迎なし').replace('\n', '<br>')}`;
+    }
+    const r = tip.getBoundingClientRect();
+    tip.style.left = `${Math.min(e.clientX + 14, innerWidth - r.width - 8)}px`;
+    tip.style.top = `${e.clientY + 14 + r.height > innerHeight - 8 ? e.clientY - r.height - 10 : e.clientY + 14}px`;
+  });
+  view.addEventListener('mouseleave', () => { tip.hidden = true; });
+  view.addEventListener('scroll', () => { tip.hidden = true; }, true);
 
   // 他の端末の更新を反映(入力中は止める)
   const refresh = () => { if (!document.hidden && !dlg.open && !AMT.isModalOpen()) load().catch(() => {}); };
