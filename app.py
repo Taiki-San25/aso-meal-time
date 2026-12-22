@@ -1,4 +1,5 @@
 import os
+import time
 import re
 import secrets
 import hashlib
@@ -204,10 +205,21 @@ def get_db():
         yield s
 
 
+IDLE_LIMIT = 60 * 60 * 2  # 操作がないまま2時間たつと自動でログアウト(画面の自動更新は操作に数えない)
+
+
 def session_user(request: Request, db: Session) -> User | None:
     uid = request.session.get("uid")
     if uid is None:
         return None
+    now = time.time()
+    last = request.session.get("last", now)
+    if now - last > IDLE_LIMIT:
+        request.session.clear()
+        return None
+    # 自動更新(API への GET)では延ばさない。画面を開く・保存するなどの操作で延ばす
+    if request.method != "GET" or not request.url.path.startswith("/api/"):
+        request.session["last"] = now
     user = db.get(User, uid)
     return user if user and user.active else None
 
@@ -250,6 +262,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     db.commit()
     request.session.clear()
     request.session["uid"] = user.id
+    request.session["last"] = time.time()
     return {"ok": True}
 
 
