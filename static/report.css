@@ -20,6 +20,18 @@ td.amt{font-weight:700}
 tr.totalRow td{font-weight:700;background:#f3f6fa;border-top:2px solid #cfdcea}
 .vipStar{color:#d4a017;margin-right:3px}
 
+/* ゴルフ帳票: 広い画面では集計と送迎を横に並べ、送迎が多いときはその表の中でスクロールする */
+.grTop{display:grid;grid-template-columns:minmax(0,1fr);gap:0 20px}
+.grTop td.wrap{white-space:normal}
+.grTop td.nap,.rpRows .nap{color:#854f0b}
+.rpSec td.sat{color:var(--accent)}
+.rpSec td.sun{color:#c0392b}
+.grRides td,.grAgents td{white-space:nowrap}
+.grRides .sep{border-left:2px solid #e3e7ec}
+@media screen{.grTop .tableWrap{max-height:290px;overflow:auto}}
+@media screen and (max-width:900px){#golfReport table.grid th,#golfReport table.grid td{padding:7px 5px;font-size:12px}}
+@media screen and (min-width:1200px){.grTop{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}}
+
 @media print{
   @page{size:A4 landscape;margin:10mm}
   .printTitle{display:block;font-size:16px;margin:0 0 4px}
@@ -27,6 +39,6 @@ tr.totalRow td{font-weight:700;background:#f3f6fa;border-top:2px solid #cfdcea}
   table.grid{font-size:10.5px}
   table.grid th,table.grid td{padding:3px 5px}
   .rpSec{margin-bottom:10px;break-inside:auto}
-  .rpRows tr{break-inside:avoid}
+  .rpRows tr,.grRides tr{break-inside:avoid}
   .vipStar,tr.totalRow td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }

@@ -110,7 +110,8 @@ window.AMT = (function () {
         { label: '韓国ゴルフツアー', icon: 'ti-golf', href: '/golf' }] },
       { key: 'report', label: '帳票', title: '帳票', icon: 'ti-files', items: [
         { label: '夕食帳票', icon: 'ti-moon', href: '/dinner-report' },
-        { label: '朝食帳票', icon: 'ti-sun', href: '/breakfast-report' }] },
+        { label: '朝食帳票', icon: 'ti-sun', href: '/breakfast-report' },
+        { label: 'ゴルフ帳票', icon: 'ti-golf', href: '/golf-report' }] },
       { key: 'record', label: '記録', title: '記録', icon: 'ti-list-details', items: [
         { label: '操作ログ', icon: 'ti-list-details', href: '/logs' }] },
       { key: 'master', label: '店舗\nマスタ', title: '店舗マスタ', icon: 'ti-building-store', admin: true, lower: true, items: [

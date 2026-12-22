@@ -1714,8 +1714,131 @@ def import_golf(commit: bool = False, data: bytes = Depends(golf_upload), user: 
     return out
 
 
+# ---------- ゴルフ帳票(期間の集計・送迎・明細) ----------
+def golf_report_data(db: Session, start: date, end: date) -> dict:
+    """予約とAG名別の集計はチェックインが期間内のもの、送迎は送迎日が期間内のもの(削除済みは除く)"""
+    if end < start:
+        raise HTTPException(400, "終了日は開始日以降にしてください")
+    if (end - start).days > 366:
+        raise HTTPException(400, "期間は1年以内にしてください")
+    alive = GolfBooking.deleted_at.is_(None)
+    rows = [golf_dict(b) | {"stay_total": b.pax * b.nights} for b in db.scalars(select(GolfBooking).where(
+        alive, GolfBooking.check_in.between(start, end)).order_by(GolfBooking.check_in, GolfBooking.id))]
+
+    def total(rs: list[dict]) -> dict:
+        return {"groups": len(rs), **{k: sum(r[k] for r in rs) for k in ("pax", "stay_total", "golf_total")}}
+
+    names = list(dict.fromkeys(GOLF_AGENTS + [r["agent"] for r in rows]))
+    by_agent = {a: [r for r in rows if r["agent"] == a] for a in names}
+
+    rides: dict[date, dict] = {}
+
+    def side(d: date, way: str) -> dict:
+        day = rides.setdefault(d, {w: {"pax": 0, "airports": {}, "vehicles": []} for w in GOLF_DIRECTIONS})
+        return day[way]
+
+    for way, day_col, port_col in (("in", GolfBooking.pickup_date, GolfBooking.pickup_airport),
+                                   ("out", GolfBooking.dropoff_date, GolfBooking.dropoff_airport)):
+        for d, port, pax in db.execute(select(day_col, port_col, func.sum(GolfBooking.pax)).where(
+                alive, day_col.between(start, end)).group_by(day_col, port_col)):
+            s = side(d, way)
+            s["pax"] += pax
+            s["airports"][port or "未定"] = pax
+    for v in db.scalars(select(GolfVehicle).where(GolfVehicle.date.between(start, end)).order_by(GolfVehicle.name)):
+        side(v.date, v.direction)["vehicles"].append(v.name)
+
+    def ride_dict(s: dict) -> dict:
+        ports = sorted(s["airports"].items(), key=lambda x: (x[0] == "未定", -x[1], x[0]))
+        return {"pax": s["pax"], "airports": "、".join(f"{a} {n}名" for a, n in ports),
+                "vehicles": "・".join(s["vehicles"]) or ("未定" if s["pax"] else "")}
+
+    return {
+        "start": start.isoformat(), "end": end.isoformat(), "rows": rows, "total": total(rows),
+        "agents": [{"agent": a, **total(rs)} for a, rs in by_agent.items() if rs],
+        "rides": [{"date": d.isoformat(), **{w: ride_dict(s) for w, s in day.items()}} for d, day in sorted(rides.items())],
+        "ride_total": {w: sum(day[w]["pax"] for day in rides.values()) for w in GOLF_DIRECTIONS},
+    }
+
+
+# /api/{meal}/report と重ならないよう、パスは golf-report にする
+@app.get("/api/golf-report")
+def golf_report(start: date, end: date, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    return golf_report_data(db, start, end)
+
+
+@app.get("/api/golf-report.xlsx")
+def golf_report_xlsx(start: date, end: date, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+    data = golf_report_data(db, start, end)
+    title = "ゴルフ帳票"
+    wb = Workbook()
+    wb.remove(wb.active)
+    thin = Side(style="thin", color="BBBBBB")
+    border = Border(top=thin, bottom=thin, left=thin, right=thin)
+    day = lambda s: date.fromisoformat(s) if s else ""
+
+    def sheet(name: str, note: str, head: list[str], widths: list[int], rows: list[list], total: list):
+        ws = wb.create_sheet(name)
+        ws.append([f"{title}　{name}　{start:%Y/%m/%d}〜{end:%Y/%m/%d}"])
+        ws["A1"].font = Font(bold=True, size=14)
+        ws.append([f"出力日時 {now_jst():%Y/%m/%d %H:%M}({note}。削除済みの予約は除く)"])
+        ws["A2"].font = Font(size=9, color="777777")
+        ws.append([])
+        for values in (head, *rows, total):
+            ws.append(values)
+            for c in ws[ws.max_row]:
+                c.border = border
+                if isinstance(c.value, date):
+                    c.number_format = "yyyy/mm/dd"
+                elif isinstance(c.value, int):
+                    c.number_format = "#,##0"
+                elif isinstance(c.value, str):
+                    c.data_type = "s"  # 「=」で始まる予約名などを数式にしない
+                if values is head or values is total:
+                    c.font = Font(bold=True)
+                    c.fill = PatternFill("solid", fgColor="E6F1FB" if values is head else "F2F2F2")
+                if values is head:
+                    c.alignment = Alignment(horizontal="center", vertical="center")
+        for i, w in enumerate(widths, 1):
+            ws.column_dimensions[ws.cell(row=4, column=i).column_letter].width = w
+        ws.freeze_panes = "A5"
+        ws.print_title_rows = "4:4"
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
+        ws.page_setup.orientation = "landscape"
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+
+    t, port = data["total"], lambda r, way: (r[f"{way}_airport"] or "未定") if r[f"{way}_date"] else ""
+    sheet("予約明細", "チェックインが期間内の予約",
+          ["チェックイン", "チェックアウト", "泊数", "人数", "予約名", "宿泊延べ人数", "ゴルフ延べ人数", "AG名",
+           "迎え", "迎えの空港", "送り", "送りの空港"], [13, 13, 7, 7, 26, 14, 15, 14, 13, 12, 13, 12],
+          [[day(r["check_in"]), day(r["check_out"]), r["nights"], r["pax"], r["name"], r["stay_total"], r["golf_total"],
+            r["agent"], day(r["pickup_date"]), port(r, "pickup"), day(r["dropoff_date"]), port(r, "dropoff")]
+           for r in data["rows"]],
+          ["合計", "", "", t["pax"], f"{t['groups']}組", t["stay_total"], t["golf_total"], "", "", "", "", ""])
+    keys = ("groups", "pax", "stay_total", "golf_total")
+    sheet("AG名別集計", "チェックインが期間内の予約", ["AG名", "組数", "人数", "宿泊延べ人数", "ゴルフ延べ人数"], [20, 10, 10, 15, 16],
+          [[a["agent"], *[a[k] for k in keys]] for a in data["agents"]], ["合計", *[t[k] for k in keys]])
+    sheet("日別送迎", "送迎日が期間内の予約",
+          ["日付", "曜日", "迎え(名)", "迎えの空港", "迎えの車両", "送り(名)", "送りの空港", "送りの車両"],
+          [13, 6, 10, 30, 18, 10, 30, 18],
+          [[day(r["date"]), WEEKDAYS[day(r["date"]).weekday()],
+            *[r[w][k] for w in GOLF_DIRECTIONS for k in ("pax", "airports", "vehicles")]] for r in data["rides"]],
+          ["合計", "", data["ride_total"]["in"], "", "", data["ride_total"]["out"], "", ""])
+
+    buf = BytesIO()
+    wb.save(buf)
+    fname = f"{title}_{start:%Y%m%d}-{end:%Y%m%d}.xlsx"
+    return Response(buf.getvalue(),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"})
+
+
 # ---------- ページ ----------
-PAGES = {"dinner", "breakfast", "dinner-summary", "breakfast-summary", "dinner-report", "breakfast-report",
+PAGES = {"dinner", "breakfast", "dinner-summary", "breakfast-summary", "dinner-report", "breakfast-report", "golf-report",
          "table-assign", "layout-edit", "golf", "logs", "admin", "store-master"}
 ADMIN_PAGES = {"admin", "store-master", "layout-edit"}  # 管理者・developer だけが開けるページ
 
