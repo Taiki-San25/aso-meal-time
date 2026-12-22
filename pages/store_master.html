@@ -8,9 +8,8 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.44.0/tabler-icons.min.css">
 <link rel="stylesheet" href="/static/common.css">
 <style>
-  .pmNote{font-size:12px;margin:0 0 14px;line-height:1.7}
-  .pmGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px;max-width:1100px}
-  .pmBox{border:1px solid var(--line);border-radius:10px;background:#fff;padding:14px}
+  .pmGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px}
+  .pmBox{border:1px solid var(--line);border-radius:8px;background:#fff;padding:14px}
   .pmBox h2{font-size:15px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
   .pmBox h2 .btn{margin-left:auto}
   .pmTable td.num,.pmTable th.num{text-align:right;font-variant-numeric:tabular-nums}
@@ -23,10 +22,10 @@
   .pmForm .row{grid-template-columns:repeat(3,minmax(0,1fr))}
   .pmForm .sec{font-size:12px;color:#888;margin:4px 0 -4px}
   .pmForm input[type=number]{text-align:right}
-  .pmSetting{max-width:1100px;margin-bottom:16px}
+  .pmSetting{margin-bottom:12px}
   .stayRow{display:flex;align-items:center;gap:8px;color:#333;font-size:14px}
   .stayRow input{width:110px;text-align:right}
-  .slotGrid{max-width:1100px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+  .slotGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
   .slotBox{border:1px solid var(--line);border-radius:8px;padding:12px}
   .slotBox h3{font-size:13px;margin:0 0 8px;display:flex;align-items:center;gap:6px}
   .chips{display:flex;flex-wrap:wrap;gap:6px;min-height:30px;margin-bottom:10px}
@@ -40,7 +39,8 @@
 </head>
 <body>
 <div class="pageHead"><h1>店舗マスタ</h1></div>
-<p class="muted pmNote">
+<div class="page"><div class="pageBody">
+<p class="pageNote">
   1人あたりの単価を、夕食・朝食それぞれに設定します。帳票の金額は「人数×単価」で計算し、過去の日の帳票はその日に有効だった単価を使います。<br>
   内訳（大人CPなど）は大人・子供の内訳にあたるため、両方に単価を入れると二重に計上されます。請求の単位となる項目にだけ単価を入れ、他は0円にしてください。
 </p>
@@ -65,6 +65,7 @@
   <section class="pmBox" data-meal="dinner"><h2><i class="ti ti-moon"></i>夕食<button class="btn primary" data-edit><i class="ti ti-pencil"></i>単価を変更</button></h2><div class="pmBody"><p class="empty">読み込み中…</p></div></section>
   <section class="pmBox" data-meal="breakfast"><h2><i class="ti ti-sun"></i>朝食<button class="btn primary" data-edit><i class="ti ti-pencil"></i>単価を変更</button></h2><div class="pmBody"><p class="empty">読み込み中…</p></div></section>
 </div>
+</div></div>
 
 <script src="/static/common.js"></script>
 <script>

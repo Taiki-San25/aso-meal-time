@@ -14,7 +14,7 @@
   const nextUid = () => `u${++state.uid}`;
 
   root.innerHTML = `
-    <div class="leBar">
+    <div class="toolbar">
       <button class="btn" data-add="round"><i class="ti ti-circle"></i>丸テーブル</button>
       <button class="btn" data-add="square"><i class="ti ti-square"></i>角テーブル</button>
       <button class="btn" data-add="rect"><i class="ti ti-rectangle"></i>長方形テーブル</button>

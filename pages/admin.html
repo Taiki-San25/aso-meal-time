@@ -8,9 +8,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.44.0/tabler-icons.min.css">
 <link rel="stylesheet" href="/static/common.css">
 <style>
-  .section{margin-bottom:28px;max-width:900px}
-  .section h2{font-size:15px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
-  .section h2 .btn{margin-left:auto}
+  table.grid td{vertical-align:middle}
   .tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;background:#f0e6fb;color:#6a3fa0}
   .tag.off{background:#eee;color:#888}
   .tag.front{background:#e3effc;color:#185fa5}
@@ -22,13 +20,13 @@
 <body>
 <div class="pageHead"><h1>管理者ページ</h1></div>
 
-<section class="section">
-  <h2><i class="ti ti-users"></i>ユーザー管理<button class="btn primary" id="addUser"><i class="ti ti-user-plus"></i>ユーザー追加</button></h2>
+<div class="page">
+  <div class="toolbar"><b>ユーザー管理</b><div class="barRight"><button class="btn primary" id="addUser"><i class="ti ti-plus"></i>ユーザー追加</button></div></div>
   <div class="tableWrap"><table class="grid">
     <thead><tr><th>ログインID</th><th>表示名</th><th>ロール</th><th>状態</th><th></th></tr></thead>
     <tbody id="userBody"><tr><td colspan="5" class="empty">読み込み中…</td></tr></tbody>
   </table></div>
-</section>
+</div>
 
 <script src="/static/common.js"></script>
 <script>

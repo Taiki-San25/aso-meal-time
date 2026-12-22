@@ -4,15 +4,6 @@ body{transition:background-color .2s}
 body.dayPast{background:rgba(233,233,233,.5)}
 body.dayFuture{background:rgba(227,238,250,.5)}
 @media print{body.dayPast,body.dayFuture{background:#fff}}
-.ledgerBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.ledgerBar .dateNav{display:flex;align-items:center;gap:4px}
-.ledgerBar #ldDate{width:150px}
-.ledgerBar #ldSearch{width:220px;flex:0 1 220px}
-.ledgerBar .barRight{display:flex;gap:8px;margin-left:auto}
-.dow{font-size:13px;color:#555;min-width:2.5em}
-.dow.sun{color:#c0392b}
-.dow.sat{color:var(--accent)}
-
 .summary{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .summary .sumCard{flex:1 0 108px;max-width:150px}
 /* 内訳カードは同じ行の残り幅いっぱいに広がり、入らなければ次の行へ */
@@ -115,7 +106,7 @@ body.dayFuture{background:rgba(227,238,250,.5)}
 .ledgerTable .slotSel{width:84px;height:30px;padding:0 6px;font-size:13px}
 .allergy{display:inline-flex;gap:4px;color:#c0392b;font-weight:500;white-space:pre-wrap}
 .allergy i{font-size:14px;margin-top:2px}
-.printOnly,.printTitle{display:none}
+.printOnly{display:none}
 .delToggle{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#555;cursor:pointer;white-space:nowrap}
 
 /* 削除済み(グレーアウト) */
@@ -147,11 +138,6 @@ body.dayFuture{background:rgba(227,238,250,.5)}
 .roItem div{font-size:14px;white-space:pre-wrap;word-break:break-word}
 
 @media (max-width:640px){
-  .ledgerBar .dateNav{width:100%}
-  .ledgerBar #ldDate{flex:1;width:auto}
-  .ledgerBar #ldSearch{flex:1 1 140px;width:auto}
-  .ledgerBar .barRight{margin-left:0}
-  .ledgerBar [data-act=print]{display:none}
   .summary .sumCard{flex-basis:92px}
 }
 

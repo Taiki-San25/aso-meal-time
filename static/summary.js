@@ -21,20 +21,22 @@
   };
 
   root.innerHTML = `
-    <div class="sumBar noPrint">
-      <button class="iconBtn" data-act="prevMonth" aria-label="前月"><i class="ti ti-chevron-left"></i></button>
-      <input type="date" id="smStart" aria-label="開始日">
-      <span class="muted">〜</span>
-      <input type="date" id="smEnd" aria-label="終了日">
-      <button class="iconBtn" data-act="nextMonth" aria-label="翌月"><i class="ti ti-chevron-right"></i></button>
-      <button class="btn" data-act="thisMonth">今月</button>
+    <div class="toolbar noPrint">
+      <div class="dateNav">
+        <button class="iconBtn" data-act="prevMonth" aria-label="前月"><i class="ti ti-chevron-left"></i></button>
+        <input type="date" id="smStart" aria-label="開始日">
+        <span class="muted">〜</span>
+        <input type="date" id="smEnd" aria-label="終了日">
+        <button class="iconBtn" data-act="nextMonth" aria-label="翌月"><i class="ti ti-chevron-right"></i></button>
+        <button class="btn" data-act="thisMonth">今月</button>
+      </div>
       <div class="barRight">
         <button class="btn" data-act="print"><i class="ti ti-printer"></i>印刷</button>
         <button class="btn primary" data-act="excel"><i class="ti ti-file-spreadsheet"></i>Excel出力</button>
       </div>
     </div>
     <h2 class="printTitle" id="smTitle"></h2>
-    <p class="muted smNote">削除済みの予約は集計に含みません。</p>
+    <p class="pageNote">削除済みの予約は集計に含みません。</p>
     <div class="tableWrap"><table class="grid sumTable">
       <thead id="smHead"></thead><tbody id="smBody"><tr><td class="empty">読み込み中…</td></tr></tbody>
     </table></div>`;

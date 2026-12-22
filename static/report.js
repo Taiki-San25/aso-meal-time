@@ -18,12 +18,14 @@
   const state = { date: /^\d{4}-\d{2}-\d{2}$/.test(params.get('d') || '') ? params.get('d') : fmtDate(new Date()), data: null };
 
   root.innerHTML = `
-    <div class="rpBar noPrint">
-      <button class="iconBtn" data-act="prev" aria-label="前日"><i class="ti ti-chevron-left"></i></button>
-      <input type="date" id="rpDate" aria-label="日付">
-      <span class="dow" id="rpDow"></span>
-      <button class="iconBtn" data-act="next" aria-label="翌日"><i class="ti ti-chevron-right"></i></button>
-      <button class="btn" data-act="today">今日</button>
+    <div class="toolbar noPrint">
+      <div class="dateNav">
+        <button class="iconBtn" data-act="prev" aria-label="前日"><i class="ti ti-chevron-left"></i></button>
+        <input type="date" id="rpDate" aria-label="日付">
+        <span class="dow" id="rpDow"></span>
+        <button class="iconBtn" data-act="next" aria-label="翌日"><i class="ti ti-chevron-right"></i></button>
+        <button class="btn" data-act="today">今日</button>
+      </div>
       <a class="btn" id="rpLedger"><i class="ti ti-table"></i>この日の管理表</a>
       <div class="barRight">
         <button class="btn" data-act="print"><i class="ti ti-printer"></i>印刷</button>
@@ -31,7 +33,8 @@
       </div>
     </div>
     <h2 class="printTitle" id="rpTitle"></h2>
-    <p class="muted rpNote">削除済みの予約は含みません。単価はこの日に有効なもの(店舗マスタ)で計算しています。</p>
+    <p class="pageNote">削除済みの予約は含みません。単価はこの日に有効なもの(店舗マスタ)で計算しています。</p>
+    <div class="pageBody">
     <section class="rpSec">
       <h3>項目別集計</h3>
       <div class="tableWrap rpItemsWrap"><table class="grid rpItems">
@@ -44,7 +47,7 @@
       <div class="tableWrap"><table class="grid rpRows">
         <thead id="rpHead"></thead><tbody id="rpRows"></tbody>
       </table></div>
-    </section>`;
+    </section></div>`;
 
   const $ = id => document.getElementById(id);
 

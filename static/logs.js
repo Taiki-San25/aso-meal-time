@@ -18,7 +18,7 @@
   const WEEK = '日月火水木金土';
 
   root.innerHTML = `
-    <div class="logBar">
+    <div class="toolbar">
       <input type="date" id="lgStart" aria-label="開始日">
       <span class="muted">〜</span>
       <input type="date" id="lgEnd" aria-label="終了日">
@@ -32,9 +32,9 @@
         <option value="security">セキュリティ(管理者のみ)</option>
       </select>
       <input type="search" id="lgQ" placeholder="部屋・名前・操作者・内容で検索" aria-label="キーワード">
-      <button class="btn" data-act="reload" title="最新の状態に更新"><i class="ti ti-refresh"></i>更新</button>
+      <div class="barRight"><button class="btn" data-act="reload" title="最新の状態に更新"><i class="ti ti-refresh"></i>更新</button></div>
     </div>
-    <p class="muted lgCount" id="lgCount"></p>
+    <p class="pageNote" id="lgCount"></p>
     <div class="tableWrap"><table class="grid logTable">
       <thead><tr><th>日時</th><th>操作者</th><th>種類</th><th>操作</th><th>対象</th><th>内容</th></tr></thead>
       <tbody id="lgBody"><tr><td colspan="6" class="empty">読み込み中…</td></tr></tbody>

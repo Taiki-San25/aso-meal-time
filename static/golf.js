@@ -27,21 +27,25 @@
   let data = { can_edit: false, bookings: [], agents: [], airports: [], vehicle_names: [], vehicles: {} };
 
   root.innerHTML = `
-    <div class="bar">
-      <h1>韓国ゴルフツアー</h1>
+    <div class="toolbar">
+      <div class="dateNav">
+        <button type="button" class="iconBtn" data-mon="-1" aria-label="前の月"><i class="ti ti-chevron-left"></i></button>
+        <span class="mon" id="gfMon"></span>
+        <button type="button" class="iconBtn" data-mon="1" aria-label="次の月"><i class="ti ti-chevron-right"></i></button>
+        <button type="button" class="btn" data-today>今日</button>
+      </div>
       <span class="seg"><button type="button" data-v="day">日別</button><button type="button" data-v="list">一覧</button></span>
-      <span class="sp"></span>
-      <button type="button" class="btn" data-mon="-1" aria-label="前の月">‹</button>
-      <span class="mon" id="gfMon"></span>
-      <button type="button" class="btn" data-mon="1" aria-label="次の月">›</button>
-      <button type="button" class="btn" data-today>今日</button>
-      <span class="sp"></span>
-      <span id="gfKpi" class="bar"></span>
-      <button type="button" class="btn primary" data-add hidden>＋ 新規予約</button>
+      <input id="gfQ" type="search" placeholder="予約名で検索" aria-label="予約名で検索" hidden>
+      <select id="gfAg" aria-label="AG名" hidden></select>
+      <div class="barRight">
+        <button type="button" class="btn" data-import hidden><i class="ti ti-file-import"></i>Excel取り込み</button>
+        <button type="button" class="btn primary" data-add hidden><i class="ti ti-plus"></i>新規予約</button>
+      </div>
     </div>
     <div id="gfView"></div>
     <dialog id="gfDlg"><form id="gfForm" novalidate>
-      <h2 id="gfTitle"></h2>
+      <div class="modalHead"><h2 id="gfTitle"></h2><button type="button" class="iconBtn" id="gfX" aria-label="閉じる"><i class="ti ti-x"></i></button></div>
+      <div class="modalBody">
       <div class="g">
         <label><span>チェックイン<em>必須</em></span><input type="date" name="ci"></label>
         <label><span>泊数<em>必須</em></span><input type="number" name="nt" min="1" max="60"><small id="gfOut"></small></label>
@@ -58,7 +62,8 @@
         <div class="ap"><label for="gfDas">空港</label><select name="das" id="gfDas"></select><input type="text" name="da" maxlength="32" autocomplete="off" placeholder="空港名を入力" aria-label="送りの空港名を直接入力" hidden></div>
       </fieldset>
       <p class="err" id="gfErr" role="alert"></p>
-      <div class="act"><button type="button" class="btn danger" id="gfDel">削除</button><span class="sp"></span><button type="button" class="btn" id="gfCancel">キャンセル</button><button class="btn primary" id="gfSave">保存</button></div>
+      </div>
+      <div class="modalFoot"><button type="button" class="btn danger" id="gfDel">削除</button><button type="button" class="btn" id="gfCancel">キャンセル</button><button class="btn primary" id="gfSave"></button></div>
     </form></dialog>`;
   const view = $('gfView'), dlg = $('gfDlg'), form = $('gfForm'), f = form.elements;
 
@@ -153,8 +158,11 @@
     root.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === st.view)));
     $('gfMon').textContent = `${st.month.slice(0, 4)}年${+st.month.slice(5)}月`;
     const m = monthRows();
-    $('gfKpi').innerHTML = `<span class="kpi opt">予約<b>${m.length}</b>組</span><span class="kpi">宿泊延べ<b>${sum(m, stayOf).toLocaleString()}</b></span><span class="kpi">ゴルフ延べ<b>${sum(m, b => b.golf_total).toLocaleString()}</b></span>`;
+    $('gfKpi').innerHTML = `<span>予約 <b>${m.length}</b>組</span><span>宿泊延べ <b>${sum(m, stayOf).toLocaleString()}</b></span><span>ゴルフ延べ <b>${sum(m, b => b.golf_total).toLocaleString()}</b></span>`;
     root.querySelector('[data-add]').hidden = !data.can_edit;
+    const list = st.view === 'list';
+    $('gfQ').hidden = $('gfAg').hidden = !list;
+    root.querySelector('[data-import]').hidden = !(list && AMT.meInfo?.is_admin);
     view.className = st.view;
     if (st.view === 'day') {
       const focus = view.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
@@ -167,10 +175,7 @@
       else if (focus?.tab) view.querySelector(`[data-tab="${focus.tab}"]`)?.focus();
       else if (focus?.veh) view.querySelector(`[data-veh="${focus.veh}"][data-way="${focus.way}"]`)?.focus();
     } else {
-      if (!$('gfQ')) {  // 検索欄は作り直さない(日本語の変換中に消えないように)
-        view.innerHTML = `<div class="side"><div class="bar"><input id="gfQ" type="search" placeholder="予約名で検索" aria-label="予約名で検索"><select id="gfAg" aria-label="AG名"></select><span class="sp"></span>${AMT.meInfo?.is_admin ? '<button type="button" class="btn" data-import><i class="ti ti-file-import"></i>Excel取り込み</button>' : ''}</div>${TABLE}</div>`;
-        $('gfQ').value = st.q;
-      }
+      if (!view.querySelector('.tbl') || view.querySelector('.cal')) view.innerHTML = `<div class="side">${TABLE}</div>`;
       if (!data.agents.includes(st.ag)) st.ag = '';
       $('gfAg').innerHTML = '<option value="">すべてのAG</option>' + data.agents.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
       $('gfAg').value = st.ag;
@@ -229,9 +234,10 @@
   function openForm(b) {
     editing = b || null;
     const ro = !data.can_edit;  // レストランは内容を見るだけ
-    $('gfTitle').textContent = ro ? '予約の内容' : b ? '予約の編集' : '新規予約';
+    $('gfTitle').textContent = ro ? '予約の内容' : b ? '予約を編集' : '予約を追加';
     $('gfDel').hidden = !b || ro;
     $('gfSave').hidden = ro;
+    $('gfSave').textContent = b ? '保存する' : '追加する';
     $('gfCancel').textContent = ro ? '閉じる' : 'キャンセル';
     $('gfErr').textContent = '';
     for (const [s, , empty, list, label] of COMBO) {
@@ -304,7 +310,7 @@
   $('gfDel').addEventListener('click', () => {
     if (confirm(`${editing.name} の予約を削除しますか?`)) submit(() => api(`/api/golf/bookings/${editing.id}`, { method: 'DELETE' }), '予約を削除しました');
   });
-  $('gfCancel').addEventListener('click', () => dlg.close());
+  for (const id of ['gfCancel', 'gfX']) $(id).addEventListener('click', () => dlg.close());
 
   // ---------- Excel取り込み(管理者のみ) ----------
   async function sendFile(file, commit) {

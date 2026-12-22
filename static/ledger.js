@@ -63,7 +63,7 @@
   };
 
   root.innerHTML = `
-    <div class="ledgerBar noPrint">
+    <div class="toolbar noPrint">
       <div class="dateNav">
         <button class="iconBtn" data-act="prev" aria-label="前日"><i class="ti ti-chevron-left"></i></button>
         <input type="date" id="ldDate" aria-label="日付">
@@ -76,7 +76,7 @@
       <label class="delToggle"><input type="checkbox" id="ldVipOnly"><span class="vipStar">★</span>VIPのみ</label>
       <div class="barRight">
         <button class="btn" data-act="print"><i class="ti ti-printer"></i>印刷</button>
-        <button class="btn primary" data-act="add"><i class="ti ti-plus"></i>追加</button>
+        <button class="btn primary" data-act="add"><i class="ti ti-plus"></i>新規予約</button>
       </div>
     </div>
     <h2 class="printTitle" id="ldPrintTitle"></h2>
@@ -243,7 +243,7 @@
     const rows = visibleRows();
     const tbody = $('ldBody');
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="${COLUMNS.length}" class="empty">${state.rows.length ? (state.vipOnly && !state.rows.some(r => r.vip) ? 'この日のVIPの予約はありません' : '該当する予約はありません') : 'この日の予約はまだありません。「追加」から登録してください。'}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${COLUMNS.length}" class="empty">${state.rows.length ? (state.vipOnly && !state.rows.some(r => r.vip) ? 'この日のVIPの予約はありません' : '該当する予約はありません') : 'この日の予約はまだありません。「新規予約」から登録してください。'}</td></tr>`;
       return;
     }
     let prevSlot = null;

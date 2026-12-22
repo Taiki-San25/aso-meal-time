@@ -1,32 +1,17 @@
-/* golf.css — 韓国ゴルフツアー。どの画面でもスクロールしないよう、文字と行の高さを画面に合わせ、入らない予約は表の中だけでスクロールする */
-html:has(#golf),body:has(#golf){height:100%;overflow:hidden}
-#mainContent:has(#golf){padding:0;height:calc(100dvh - 53px);overflow:hidden}
-#golf{height:100%;font-size:clamp(12px,min(.92vw,1.75vh),24px);padding:.7em 1.2em;display:flex;flex-direction:column;gap:.6em;overflow:hidden}
-#golf button{font:inherit;color:inherit;cursor:pointer}
-#golf button:focus-visible{outline:2px solid #185fa5;outline-offset:1px}
+/* golf.css — 韓国ゴルフツアー。見出し・操作の列・ボタンは全ページ共通(common.css)。予約が多いときは表の中だけでスクロールする */
+#golf{font-size:13px}
 #golf .sp{flex:1}
 #golf .bar{display:flex;align-items:center;gap:.8em;flex:none;white-space:nowrap}
-#golf .bar h1{font-size:1.4em;margin:0}
-#golf .btn{height:auto;font-size:1em;gap:.3em;border-radius:6px;padding:.4em .8em;line-height:1.2}
-#golf .btn i{font-size:1.15em}
-#golf .btn.primary{color:#fff}
-#golf .btn.danger{color:#b3261e}
-#golf .btn:disabled{cursor:default}
-#golf .seg{flex:none;display:inline-flex;border:1px solid #ccc;border-radius:6px;overflow:hidden}
-#golf .seg button{border:0;background:#fff;padding:.4em 1em;line-height:1.2;white-space:nowrap;transition:background-color .2s,color .2s}
-#golf .seg button+button{border-left:1px solid #ccc}
-#golf .seg button[aria-pressed=true]{background:#e6f1fb;color:#185fa5;font-weight:700}
-#golf .seg button:focus-visible{outline-offset:-2px}
-#golf .mon{font-size:1.2em;font-weight:700;min-width:6.4em;text-align:center}
-#golf .kpi{color:#555}
-#golf .kpi b{color:#1a1a1a;font-size:1.25em;font-variant-numeric:tabular-nums;margin:0 .1em 0 .3em}
+#golf .cell,#golf .lnk,#golf .veh button{font:inherit;color:inherit;cursor:pointer}
+#golf .cell:focus-visible,#golf .lnk:focus-visible,#golf .veh button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#golf .mon{font-size:16px;font-weight:700;min-width:6.4em;text-align:center}
 
-#gfView{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);gap:1em}
-#gfView.day{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+#golf>#gfView{flex:1 1 0;min-height:320px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#golf>#gfView.day{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
 
 /* カレンダー */
-#golf .cal{min-height:0;min-width:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:1.8em;grid-auto-rows:minmax(0,1fr);border:1px solid #ddd;border-radius:8px;overflow:hidden}
-#golf .wd{background:#f7f6f2;text-align:center;line-height:1.8em;font-size:.92em}
+#golf .cal{font-size:clamp(12px,min(.92vw,1.75vh),20px);min-height:0;min-width:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:1.8em;grid-auto-rows:minmax(0,1fr);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#golf .wd{background:var(--head-bg);text-align:center;line-height:1.8em;font-size:.92em}
 #golf .cell{border:0;border-top:1px solid #e4e4e4;border-left:1px solid #eee;background:#fff;padding:.2em .4em;text-align:left;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;line-height:1.25}
 #golf .cell:hover{background:#f5f8fc}
 #golf .cell.on{background:#e6f1fb;box-shadow:inset 0 0 0 2px #185fa5}
@@ -44,10 +29,10 @@ html:has(#golf),body:has(#golf){height:100%;overflow:hidden}
 #golf .blank{border-top:1px solid #e4e4e4;border-left:1px solid #eee;background:#fafafa}
 
 /* 選んだ日 */
-#golf .side{min-height:0;min-width:0;display:flex;flex-direction:column;gap:.6em}
-#golf .side h2{margin:0;font-size:1.3em}
+#golf .side{min-height:0;min-width:0;display:flex;flex-direction:column;gap:8px}
+#golf .side h2{margin:0;font-size:15px}
 #golf .trs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7em;flex:none}
-#golf .tr{border:1px solid #ddd;border-radius:8px;padding:.5em .7em;min-width:0}
+#golf .tr{border:1px solid var(--line);border-radius:8px;padding:.5em .7em;min-width:0}
 #golf .tr h3{margin:0;font-size:1em;display:flex;align-items:baseline;gap:.4em;white-space:nowrap}
 #golf .tr h3 small{color:#555;font-weight:400}
 #golf .tr h3 b{margin-left:auto;font-size:1.5em;font-variant-numeric:tabular-nums}
@@ -65,64 +50,57 @@ html:has(#golf),body:has(#golf){height:100%;overflow:hidden}
 #golf .warn{color:#854f0b;background:#faeeda;border-radius:4px;padding:.1em .5em;font-size:.9em;margin-left:auto;align-self:center;white-space:nowrap}
 
 /* 予約の表: 行全体をAG名ごとの色にする(--bg / --fg は golf.js が付ける) */
-#golf .tbl{flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid #ddd;border-radius:8px;overflow:hidden}
+#golf .tbl{flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 #golf .rows{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain}
 #golf table{width:100%;border-collapse:collapse;table-layout:fixed}
-#golf th,#golf td{height:2.15em;padding:0 .5em;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #fff}
-#golf th{background:#f7f6f2;font-size:.92em;font-weight:600;height:2.34em;border-bottom-color:#eee;position:sticky;top:0;z-index:1}
+#golf th,#golf td{height:32px;padding:0 .5em;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #fff}
+#golf th{background:var(--head-bg);color:#555;font-size:12px;font-weight:500;border-bottom-color:#eee;position:sticky;top:0;z-index:1}
 #golf .n{text-align:right;font-variant-numeric:tabular-nums}
 #golf tbody tr{cursor:pointer;background:var(--bg);color:var(--fg)}
 #golf tbody tr:hover{box-shadow:inset 0 0 0 2px var(--fg)}
 #golf td .lnk{border:0;background:none;padding:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block;text-align:left}
 #golf td .lnk:focus-visible{outline-offset:-2px}
 #golf td.ag{font-weight:700}
-#golf .empty{padding:1.5em;color:#555;font-size:1em}
 #golf .foot{flex:none;display:flex;align-items:center;gap:.8em;padding:.3em .7em;border-top:1px solid #ddd;background:#fcfcfb;white-space:nowrap;min-height:2.5em}
-#golf input:not([type=checkbox]),#golf select{font:inherit;height:auto;border:1px solid #bbb;border-radius:6px;padding:.4em .6em;min-width:0}
-#golf .bar input,#golf .bar select{width:auto}
-#gfAg{max-width:16em}
 
-/* 登録・編集の小窓 */
-#golf dialog{border:0;border-radius:12px;padding:0;width:min(46em,94vw);max-height:100dvh;overflow:auto;color:inherit;font-size:clamp(12px,min(.92vw,1.9vh),22px);box-shadow:0 12px 40px rgba(0,0,0,.25)}
-#golf dialog::backdrop{background:rgba(0,0,0,.4)}
-#golf form{padding:1.2em 1.5em;display:grid;gap:.9em}
-#golf form h2{margin:0;font-size:1.3em}
-#golf .g{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.7em 1em}
-#golf .g>*{display:grid;gap:.25em;grid-column:span 2;align-content:start}
+/* 登録・編集の小窓(見た目は共通の小窓に合わせる) */
+#golf dialog{border:0;border-radius:12px;padding:0;width:min(640px,94vw);max-height:100dvh;overflow:auto;color:inherit;box-shadow:0 10px 40px rgba(0,0,0,.2)}
+#golf dialog::backdrop{background:rgba(0,0,0,.35)}
+#golf .modalBody{display:grid;gap:12px;padding-bottom:8px}
+#golf .g{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+#golf .g>*{display:grid;gap:4px;grid-column:span 2;align-content:start}
 #golf .g>.w3{grid-column:span 3}
-#golf .g label>span{font-size:.95em;font-weight:600}
-#golf .g em{font-style:normal;color:#b3261e;font-size:.85em;margin-left:.3em;font-weight:400}
-#golf .g small{color:#555}
+#golf form label,#golf legend{font-size:12px;color:#555}
+#golf .g em{font-style:normal;color:#c0392b;font-size:11px;margin-left:4px}
+#golf .g small{color:#666;font-size:12px}
 #golf .g input[readonly]{background:#f3f3f1}
-#golf .g .fld{grid-template-columns:1fr 1fr;gap:.25em .5em}
+#golf .g .fld{grid-template-columns:1fr 1fr;gap:4px 8px}
 #golf .fld label,#golf .fld select:has(+[hidden]){grid-column:1/-1}
-#golf fieldset{border:1px solid #ddd;border-radius:8px;padding:.5em .9em .7em;margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5em 1.5em}
-#golf fieldset label{display:flex;align-items:center;gap:.5em;white-space:nowrap}
+#golf fieldset{border:1px solid var(--line);border-radius:8px;padding:6px 12px 12px;margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 20px}
+#golf fieldset label{display:flex;align-items:center;gap:6px;white-space:nowrap}
+#golf fieldset label:has([type=checkbox]){font-size:13px;color:#333}
 #golf fieldset input[type=date]{flex:1}
-#golf .ap{display:flex;align-items:center;gap:.5em;min-width:0}
+#golf .ap{display:flex;align-items:center;gap:6px;min-width:0}
 #golf .ap select,#golf .ap input{flex:1 1 0;width:0}
-#golf .err{color:#b3261e;min-height:1.3em;margin:0}
-#golf .act{display:flex;gap:.7em}
+#golf .err{color:#c0392b;font-size:13px;min-height:1.4em;margin:0}
+#gfDel{margin-right:auto}
 
 @media (orientation:portrait){
-  #golf{font-size:clamp(12px,min(1.65vw,1.3vh),22px)}
-  #gfView.day{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,.8fr) minmax(0,1.2fr)}
-  #golf dialog{font-size:clamp(12px,1.7vw,20px)}
+  #golf>#gfView.day{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,.8fr) minmax(0,1.2fr)}
 }
 @media (max-width:1100px){
-  #golf .kpi.opt,#golf .cell .lg{display:none}
+  #golf{font-size:12px}
+  #golf .cell .lg{display:none}
   #golf .cell{padding:.2em}
   #golf .cell p{font-size:11px;letter-spacing:-.03em}
   #golf th,#golf td{padding:0 .3em}
-  #gfView.day{gap:.7em}
+  #golf th{font-size:11px;letter-spacing:-.03em}
+  #golf .seg button{padding:0 8px;font-size:12px}
 }
 @media (max-width:1100px) and (orientation:landscape){
-  #gfView.day{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}
+  #golf>#gfView.day{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}
 }
-@media (max-width:900px){
-  #golf>.bar{flex-wrap:wrap}
-  #golf>.bar #gfKpi{order:9;width:100%}
-}
+@media (max-width:640px){#golf>#gfView{height:calc(100dvh - 160px)}}
 
 /* 取り込みの小窓(共通の小窓を使う) */
 .gfImp{display:grid;gap:10px;font-size:13px}

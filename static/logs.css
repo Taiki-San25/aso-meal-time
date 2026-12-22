@@ -1,10 +1,4 @@
 /* logs.css — 操作ログ */
-.logBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
-.logBar input[type=date]{width:150px}
-.logBar #lgKind{width:150px}
-.logBar #lgQ{width:240px;flex:0 1 240px}
-.lgCount{font-size:12px;margin:0 0 6px}
-
 .logTable td{white-space:nowrap}
 .logTable td.when{font-variant-numeric:tabular-nums;color:#555}
 .logTable td.who .roleTag{margin-right:6px}
@@ -26,8 +20,3 @@
 .kindTag.k-auth{color:#666;border-color:#d0d0d0;background:#f7f7f7}
 .kindTag.k-master{color:#a55a00;border-color:#f0c88f;background:#fff7ec}
 .kindTag.k-security{color:#c0392b;border-color:#f3b4ab;background:#fdf0ee}
-
-@media (max-width:640px){
-  .logBar input[type=date]{flex:1;width:auto;min-width:0}
-  .logBar #lgKind,.logBar #lgQ{flex:1 1 140px;width:auto}
-}

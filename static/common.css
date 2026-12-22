@@ -3,6 +3,7 @@
   --accent:#185fa5;
   --accent-bg:#e6f1fb;
   --line:#ddd;
+  --head-bg:#f7f6f2;
   --side-bg:#f7f6f2;
   --text:#1a1a1a;
   box-sizing:border-box;
@@ -85,7 +86,15 @@ a.navRow.navRowActive.adminPage{background:#f0e6fb}
 .navHeading{font-size:11px;color:#666;padding:0 18px;margin:12px 0 4px;user-select:none;white-space:nowrap}
 
 /* ---------- メイン ---------- */
-#mainContent{margin-left:62px;margin-top:53px;padding:12px 32px 24px}
+#mainContent{margin-left:62px;margin-top:53px;padding:12px 24px 16px}
+/* 全ページ共通の骨組み: 見出し(.pageHead)→操作(.toolbar)は動かさず、表(.tableWrap)か本文(.pageBody)の中だけをスクロールする */
+@media screen and (min-width:641px){
+  #mainContent{height:calc(100dvh - 53px);display:flex;flex-direction:column;overflow-y:auto}
+  .page{flex:1 1 0;min-height:360px;display:flex;flex-direction:column}
+  .page>*{flex:none}
+  .page>.tableWrap{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+  .page>.pageBody{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain}
+}
 
 #drawerBackdrop{display:none}
 
@@ -95,7 +104,7 @@ a.navRow.navRowActive.adminPage{background:#f0e6fb}
   #topbar .tbLogo{font-size:22px}
   #topbar .tbFavicon{width:36px;height:36px}
   .pillBtn{padding:7px 12px;font-size:12px}
-  #mainContent{padding:10px 16px 18px}
+  #mainContent{padding:10px 16px 14px}
 }
 @media (max-width:640px){
   #hamburger{display:flex}
@@ -119,8 +128,36 @@ a.navRow.navRowActive.adminPage{background:#f0e6fb}
 
 /* ---------- 共通部品 ---------- */
 [hidden]{display:none !important}
-.pageHead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px}
-.pageHead h1{font-size:18px;margin:0}
+.pageHead{display:flex;align-items:center;gap:4px 16px;flex:none;flex-wrap:wrap;margin:0 0 10px}
+.pageHead h1{font-size:18px;margin:0;line-height:26px}
+.headStats{font-size:13px;color:#555}
+.headStats span+span{margin-left:14px}
+.headStats b{color:var(--text);font-variant-numeric:tabular-nums}
+.pageNote{font-size:12px;color:#666;margin:0 0 10px;line-height:1.6}
+.printTitle{display:none}
+
+/* 操作の列: 左=日付や期間 → 絞り込み、右(.barRight)=出力や登録 */
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.toolbar input[type=date]{width:150px}
+.toolbar input[type=search]{width:240px;flex:0 1 240px}
+.toolbar select{width:150px}
+.toolbar .barRight{display:flex;align-items:center;gap:8px;margin-left:auto}
+.dateNav{display:flex;align-items:center;gap:4px}
+.dow{font-size:13px;color:#555;min-width:2.5em}
+.dow.sun{color:#c0392b}
+.dow.sat{color:var(--accent)}
+.seg{flex:none;display:inline-flex;border:1px solid #ccc;border-radius:8px;overflow:hidden}
+.seg button{border:0;background:#fff;color:#333;font:inherit;font-size:13px;height:32px;padding:0 14px;white-space:nowrap;cursor:pointer;transition:background-color .2s,color .2s}
+.seg button+button{border-left:1px solid #ccc}
+.seg button:hover{background:#f5f5f5}
+.seg button[aria-pressed=true]{background:var(--accent-bg);color:var(--accent);font-weight:700}
+.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media (max-width:640px){
+  .dateNav{width:100%}
+  .toolbar input[type=date],.toolbar input[type=search],.toolbar select{flex:1 1 140px;width:auto;min-width:0}
+  .toolbar .barRight{margin-left:0}
+  .toolbar [data-act=print]{display:none}
+}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;
   border-radius:8px;border:1px solid #ccc;background:#fff;color:#333;font:inherit;font-size:13px;
@@ -144,7 +181,7 @@ a.navRow.navRowActive.adminPage{background:#f0e6fb}
 .form .countRow .abbr{text-decoration:underline dotted #aaa;text-underline-offset:3px;cursor:help;white-space:nowrap}
 @media (max-width:640px){.form .countRow{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .form .check{display:flex;align-items:center;gap:6px;font-size:13px;color:#333}
-input[type=text],input[type=password],input[type=number],input[type=date],input[type=search],select,textarea{
+input[type=text],input[type=password],input[type=number],input[type=date],input[type=search],input[type=time],select,textarea{
   font:inherit;font-size:14px;color:var(--text);background:#fff;border:1px solid #ccc;border-radius:6px;
   padding:0 10px;height:34px;min-width:0;width:100%}
 textarea{height:auto;min-height:60px;padding:6px 10px;resize:vertical}
@@ -171,7 +208,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #b5d4f4;outline-offset
 .tableWrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
 table.grid{border-collapse:collapse;width:100%;font-size:13px}
 table.grid th,table.grid td{padding:7px 10px;border-bottom:1px solid #eee;text-align:left;vertical-align:top}
-table.grid th{background:#fafafa;font-weight:500;color:#555;font-size:12px;white-space:nowrap;position:sticky;top:0}
+table.grid th{background:var(--head-bg);font-weight:500;color:#555;font-size:12px;white-space:nowrap;position:sticky;top:0;z-index:1}
 table.grid tbody tr:last-child td{border-bottom:none}
 table.grid td.num,table.grid th.num{text-align:right;font-variant-numeric:tabular-nums}
 .empty{padding:32px 16px;text-align:center;color:#888;font-size:13px}

@@ -21,12 +21,14 @@
   };
 
   root.innerHTML = `
-    <div class="taBar">
-      <button class="iconBtn" data-act="prev" aria-label="前日"><i class="ti ti-chevron-left"></i></button>
-      <input type="date" id="taDate" aria-label="日付" style="width:150px">
-      <span class="dow" id="taDow"></span>
-      <button class="iconBtn" data-act="next" aria-label="翌日"><i class="ti ti-chevron-right"></i></button>
-      <button class="btn" data-act="today">今日</button>
+    <div class="toolbar">
+      <div class="dateNav">
+        <button class="iconBtn" data-act="prev" aria-label="前日"><i class="ti ti-chevron-left"></i></button>
+        <input type="date" id="taDate" aria-label="日付">
+        <span class="dow" id="taDow"></span>
+        <button class="iconBtn" data-act="next" aria-label="翌日"><i class="ti ti-chevron-right"></i></button>
+        <button class="btn" data-act="today">今日</button>
+      </div>
       <button class="btn" data-act="limits"><i class="ti ti-adjustments"></i>上限卓数</button>
       <div class="barRight">
         <span class="muted" style="font-size:12px" id="taStay"></span>
