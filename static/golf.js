@@ -22,7 +22,7 @@
   const px = b => b.pax, stayOf = b => b.pax * b.nights;
 
   const d0 = new URLSearchParams(location.search).get('d');
-  const st = { view: 'day', day: validDate(d0) ? d0 : today, tab: 'in', page: 0, q: '', ag: '' };
+  const st = { view: 'day', day: validDate(d0) ? d0 : today, tab: 'in', q: '', ag: '' };
   st.month = st.day.slice(0, 7);
   let data = { can_edit: false, bookings: [], agents: [], airports: [], vehicle_names: [], vehicles: {} };
 
@@ -104,20 +104,23 @@
     <colgroup><col style="width:11%"><col style="width:11%"><col style="width:6.5%"><col style="width:6.5%"><col><col style="width:8.5%"><col style="width:9.5%"><col style="width:12.5%"><col style="width:12.5%"></colgroup>
     <thead><tr><th>イン</th><th>アウト</th><th class="n">泊数</th><th class="n">人数</th><th>予約名</th><th class="n" title="宿泊延べ人数">宿泊延</th><th class="n" title="ゴルフ延べ人数">ゴルフ延</th><th>AG名</th><th>送迎</th></tr></thead>
     <tbody></tbody></table><div class="empty" hidden>予約はありません</div></div>
-    <div class="foot"><span id="gfTotal" class="bar"></span><span class="sp"></span><span id="gfPager"></span></div></div>`;
+    <div class="foot"><span id="gfTotal" class="bar"></span></div></div>`;
+
+  let scroll = { key: '', top: 0 };
+  view.addEventListener('scroll', e => { if (e.target.matches?.('.rows')) scroll.top = e.target.scrollTop; }, true);
 
   function fillRows(rows) {
-    const box = view.querySelector('.rows'), em = parseFloat(getComputedStyle(box).fontSize);
-    const fit = Math.max(1, Math.floor((box.clientHeight - box.querySelector('thead').offsetHeight) / (em * 2.15 + .5)));
-    const pages = Math.max(1, Math.ceil(rows.length / fit));
-    st.page = Math.min(st.page, pages - 1);
-    box.querySelector('tbody').innerHTML = rows.slice(st.page * fit, (st.page + 1) * fit).map(b => `
+    const box = view.querySelector('.rows');
+    box.querySelector('tbody').innerHTML = rows.map(b => `
       <tr data-id="${b.id}" style="${color(b.agent)}"><td>${md(b.check_in)}</td><td>${md(b.check_out)}</td><td class="n">${b.nights}</td><td class="n">${b.pax}</td>
         <td title="${esc(b.name)}"><button type="button" class="lnk">${esc(b.name)}</button></td><td class="n">${stayOf(b)}</td><td class="n">${b.golf_total}</td>
         <td class="ag" title="${esc(b.agent)}">${esc(b.agent)}</td><td title="${esc(rideTip(b))}">${esc(rideText(b))}</td></tr>`).join('');
     box.querySelector('.empty').hidden = rows.length > 0;
     $('gfTotal').innerHTML = `<span>${rows.length}組</span><span>${sum(rows, px).toLocaleString()}名</span><span>宿泊延べ <b>${sum(rows, stayOf).toLocaleString()}</b></span><span>ゴルフ延べ <b>${sum(rows, b => b.golf_total).toLocaleString()}</b></span>`;
-    $('gfPager').innerHTML = pages > 1 ? `<button type="button" class="btn" data-p="-1" aria-label="前のページ" ${st.page ? '' : 'disabled'}>‹</button> ${st.page + 1} / ${pages} <button type="button" class="btn" data-p="1" aria-label="次のページ" ${st.page < pages - 1 ? '' : 'disabled'}>›</button>` : '';
+    // 同じ内容の描き直し(自動更新など)ではスクロール位置を保ち、日・タブ・検索などが変わったら先頭に戻す
+    const key = [st.view, st.view === 'day' ? st.day + st.tab : st.month, st.q, st.ag].join('|');
+    if (key !== scroll.key) scroll = { key, top: 0 };
+    box.scrollTop = scroll.top;
   }
 
   function calendar() {
@@ -183,7 +186,6 @@
   function switchView(v) {
     if (v === st.view) return;
     st.view = v;
-    st.page = 0;
     const dir = v === 'list' ? 1 : -1;
     root.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
     clearTimeout(swTimer);
@@ -201,7 +203,6 @@
     const changed = day.slice(0, 7) !== st.month;
     st.day = day;
     st.month = day.slice(0, 7);
-    st.page = 0;
     if (changed) load(true).catch(() => {}); else draw();
   }
 
@@ -277,7 +278,7 @@
       const r = await send();
       dlg.close();
       toast(done);
-      if (r.check_in) { st.day = r.check_in; st.month = r.check_in.slice(0, 7); st.tab = 'in'; st.page = 0; }
+      if (r.check_in) { st.day = r.check_in; st.month = r.check_in.slice(0, 7); st.tab = 'in'; }
       await load(true);
     } catch (e) {
       if (dlg.open) $('gfErr').textContent = e.message;  // お知らせは小窓の後ろに隠れるため、小窓の中にも出す
@@ -349,13 +350,12 @@
   // ---------- 操作 ----------
   root.addEventListener('click', async e => {
     if (dlg.contains(e.target)) return;
-    const t = e.target.closest('[data-v],[data-d],[data-tab],[data-p],[data-veh],[data-mon],[data-today],[data-add],[data-import],tr[data-id]');
+    const t = e.target.closest('[data-v],[data-d],[data-tab],[data-veh],[data-mon],[data-today],[data-add],[data-import],tr[data-id]');
     if (!t) return;
     const s = t.dataset;
     if (s.v) switchView(s.v);
     else if (s.d) goTo(s.d);
-    else if (s.tab) { st.tab = s.tab; st.page = 0; draw(); }
-    else if (s.p) { st.page += +s.p; refill(); }
+    else if (s.tab) { st.tab = s.tab; draw(); }
     else if (s.mon) { const d = parse(st.month + '-01'); d.setUTCMonth(d.getUTCMonth() + +s.mon); const first = iso(d); goTo(today.startsWith(first.slice(0, 7)) ? today : first); }
     else if ('today' in s) goTo(today);
     else if ('add' in s) openForm();
@@ -372,11 +372,8 @@
     if (e.target.id === 'gfQ') st.q = e.target.value;
     else if (e.target.id === 'gfAg') st.ag = e.target.value;
     else return;
-    st.page = 0;
     refill();
   });
-  addEventListener('resize', () => refill());
-  document.fonts?.ready.then(() => refill());
 
   // 他の端末の更新を反映(入力中は止める)
   const refresh = () => { if (!document.hidden && !dlg.open && !AMT.isModalOpen()) load().catch(() => {}); };

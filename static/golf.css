@@ -1,4 +1,4 @@
-/* golf.css — 韓国ゴルフツアー。どの画面でもスクロールしないよう、文字と行の高さを画面に合わせ、入らない行はページ送りにする */
+/* golf.css — 韓国ゴルフツアー。どの画面でもスクロールしないよう、文字と行の高さを画面に合わせ、入らない予約は表の中だけでスクロールする */
 html:has(#golf),body:has(#golf){height:100%;overflow:hidden}
 #mainContent:has(#golf){padding:0;height:calc(100dvh - 53px);overflow:hidden}
 #golf{height:100%;font-size:clamp(12px,min(.92vw,1.75vh),24px);padding:.7em 1.2em;display:flex;flex-direction:column;gap:.6em;overflow:hidden}
@@ -66,10 +66,10 @@ html:has(#golf),body:has(#golf){height:100%;overflow:hidden}
 
 /* 予約の表: 行全体をAG名ごとの色にする(--bg / --fg は golf.js が付ける) */
 #golf .tbl{flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid #ddd;border-radius:8px;overflow:hidden}
-#golf .rows{flex:1;min-height:0;overflow:hidden}
+#golf .rows{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain}
 #golf table{width:100%;border-collapse:collapse;table-layout:fixed}
 #golf th,#golf td{height:2.15em;padding:0 .5em;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #fff}
-#golf th{background:#f7f6f2;font-size:.92em;font-weight:600;height:2.34em;border-bottom-color:#eee}
+#golf th{background:#f7f6f2;font-size:.92em;font-weight:600;height:2.34em;border-bottom-color:#eee;position:sticky;top:0;z-index:1}
 #golf .n{text-align:right;font-variant-numeric:tabular-nums}
 #golf tbody tr{cursor:pointer;background:var(--bg);color:var(--fg)}
 #golf tbody tr:hover{box-shadow:inset 0 0 0 2px var(--fg)}
@@ -78,7 +78,6 @@ html:has(#golf),body:has(#golf){height:100%;overflow:hidden}
 #golf td.ag{font-weight:700}
 #golf .empty{padding:1.5em;color:#555;font-size:1em}
 #golf .foot{flex:none;display:flex;align-items:center;gap:.8em;padding:.3em .7em;border-top:1px solid #ddd;background:#fcfcfb;white-space:nowrap;min-height:2.5em}
-#golf .foot .btn{padding:.2em .6em}
 #golf input:not([type=checkbox]),#golf select{font:inherit;height:auto;border:1px solid #bbb;border-radius:6px;padding:.4em .6em;min-width:0}
 #golf .bar input,#golf .bar select{width:auto}
 #gfAg{max-width:16em}
